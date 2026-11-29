@@ -243,6 +243,38 @@ int main() {
         CHECK(finiteBuf(l.data(), 512) && finiteBuf(r.data(), 512), "bypass ignores output storage contents");
     }
 
+    // A dry signal must remain dry even while spectral freeze is active.
+    {
+        auto e = makeEngine();
+        Params p; p.mix = 0.0f; p.freeze = 1.0f;
+        e->setParams(p);
+        std::vector<float> in(512, 0.25f), l(512), r(512);
+        for (int k = 0; k < 500; ++k)
+            e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        bool ok = true;
+        for (int i = 0; i < 512; ++i)
+            ok = ok && std::abs(l[i] - in[i]) < 1e-6f && std::abs(r[i] - in[i]) < 1e-6f;
+        CHECK(ok, "mix zero remains dry with freeze enabled");
+    }
+
+    // Non-finite upstream audio must not poison delay/FFT or analysis state.
+    {
+        auto e = makeEngine();
+        Params p; p.freeze = 1.0f; e->setParams(p);
+        std::vector<float> in(512, 0.1f), l(512), r(512);
+        in[0] = std::numeric_limits<float>::quiet_NaN();
+        in[1] = std::numeric_limits<float>::infinity();
+        e->publishAnalysis(in.data(), in.data(), 512);
+        e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        bool ok = finiteBuf(l.data(), 512) && finiteBuf(r.data(), 512) && std::isfinite(e->getRmsIn());
+        std::fill(in.begin(), in.end(), 0.1f);
+        for (int k = 0; k < 100; ++k) {
+            e->process(l.data(), r.data(), in.data(), in.data(), 512);
+            ok = ok && finiteBuf(l.data(), 512) && finiteBuf(r.data(), 512);
+        }
+        CHECK(ok, "NaN and Inf input do not poison processing");
+    }
+
     std::printf("\nDSP checks: %d passed, %d failed (total %d)\n",
                 passed, failed, passed + failed);
     return failed == 0 ? 0 : 1;

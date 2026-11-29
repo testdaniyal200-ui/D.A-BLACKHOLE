@@ -22,8 +22,9 @@ private:
     void refreshDisplay();
 
     juce::AudioProcessorValueTreeState& apvts;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     juce::Slider slider; // hidden, for attachment + automation gestures
+    // The attachment must be destroyed before the Slider it listens to.
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     juce::String paramId, label, unitStr;
     double minV, maxV;
     float dragStartNorm = 0.0f, dragStartY = 0.0f;

@@ -15,6 +15,7 @@ constexpr int    kHop = 512;
 constexpr int    kNumBins = kFFTSize / 2 + 1;
 
 inline float dbToGain(float db) { return std::pow(10.0f, db / 20.0f); }
+inline float finiteSample(float x) { return std::isfinite(x) ? x : 0.0f; }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // ---- Minimal radix-2 FFT (in-place, real input -> complex out) ----
@@ -140,7 +141,7 @@ public:
         const float a1 = std::exp(-2.0f * kPi * 180.0f / sr);
         const float a2 = std::exp(-2.0f * kPi * 2200.0f / sr);
         for (int i = 0; i < n; ++i) {
-            float x = 0.5f * (inL[i] + inR[i]);
+            float x = 0.5f * finiteSample(inL[i]) + 0.5f * finiteSample(inR[i]);
             lp1 = x + a1 * (lp1 - x);
             float hpMid = lp2 - lp1;
             lp2 = x + a2 * (lp2 - x);
@@ -182,11 +183,11 @@ public:
         const float mixDry = 1.0f - mixWet;
 
         for (int i = 0; i < n; ++i) {
-            float dryL = inL[i], dryR = inR[i];
+            float dryL = finiteSample(inL[i]), dryR = finiteSample(inR[i]);
 
             // --- stage 1: pitch dive (two-tap crossfade varispeed) ---
-            float wl = pitchDiveSample(inL[i], p1, pitchDelay1, wp1);
-            float wr = pitchDiveSample(inR[i], p2, pitchDelay2, wp2);
+            float wl = pitchDiveSample(dryL, p1, pitchDelay1, wp1);
+            float wr = pitchDiveSample(dryR, p2, pitchDelay2, wp2);
 
             // --- stage 2: gravity pull (downward spectral drift approximation:
             //     modulated short delay + darker feedback) ---
@@ -217,6 +218,12 @@ public:
         // --- stage 4: spectral freeze (frame-based, hop processing) ---
         if (smFreeze > 0.003f)
             spectralFreezeBlock(outL, outR, n);
+
+        // Final guard also covers gain and additive FFT tail overflow.
+        for (int i = 0; i < n; ++i) {
+            outL[i] = finiteSample(outL[i]);
+            outR[i] = finiteSample(outR[i]);
+        }
 
         // decay freeze buffer when idle
         if (smFreeze < 0.003f && freezeEnergy > 1e-7f)

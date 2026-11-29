@@ -337,7 +337,7 @@ void Visualizer::paint(juce::Graphics& g)
     juce::Path ring;
     ring.addEllipse(cx - ringR, cy - ringR * 0.45f, ringR * 2, ringR * 0.9f);
 
-    g.setColour(juce::Colours::white.withAlpha(0.25f + high * 2.0f));
+    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.25f + high * 2.0f)));
     g.strokePath(ring, juce::PathStrokeType(rad * 0.10f, juce::PathStrokeType::curved,
                                             juce::PathStrokeType::rounded));
     g.setColour(juce::Colours::white);
@@ -352,7 +352,7 @@ void Visualizer::paint(juce::Graphics& g)
     g.drawEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, 1.2f);
 
     // lensing streak
-    g.setColour(juce::Colours::white.withAlpha(0.65f + high));
+    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.65f + high)));
     g.drawLine(cx - ringR * 1.15f, cy, cx + ringR * 1.15f, cy, 1.5f + mid * 3.0f);
 
     g.restoreState();

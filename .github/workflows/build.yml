@@ -53,6 +53,9 @@ jobs:
         run: cmake --build build --config Release --target BLACKHOLE_VST3 BH_ProcessorTests BH_DSPTests --parallel 2 2>&1 | tee compile.log
       - name: Run JUCE and DSP regression tests
         run: ctest --test-dir build -C Release --output-on-failure --verbose 2>&1 | tee processor-tests.log
+      - name: Report regression totals
+        run: |
+          while IFS= read -r line; do echo "::notice title=Regression totals::$line"; done < <(grep -E '(DSP checks:|Processor checks:)' processor-tests.log)
       - name: Package
         shell: pwsh
         run: |
@@ -110,6 +113,9 @@ jobs:
           auval -v aufx Blkh Dapr 2>&1 | tee auval.log
       - name: Run JUCE and DSP regression tests
         run: ctest --test-dir build -C Release --output-on-failure --verbose 2>&1 | tee processor-tests.log
+      - name: Report regression totals
+        run: |
+          while IFS= read -r line; do echo "::notice title=Regression totals::$line"; done < <(grep -E '(DSP checks:|Processor checks:)' processor-tests.log)
       - name: Package
         run: |
           mkdir -p package
