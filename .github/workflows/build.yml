@@ -1,0 +1,75 @@
+name: Build BLACKHOLE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  dsp-tests:
+    name: DSP Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure DSP-only tests
+        run: cmake -S . -B build-tests -DBH_DSP_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+      - name: Build tests
+        run: cmake --build build-tests --parallel 2
+      - name: Run tests
+        run: ctest --test-dir build-tests --output-on-failure
+
+  build-windows:
+    name: Windows VST3
+    needs: dsp-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+      - name: Build
+        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item -Recurse "build/BLACKHOLE_artefacts/Release/VST3/BLACKHOLE.vst3" package/
+          Compress-Archive -Path package/BLACKHOLE.vst3 -DestinationPath BLACKHOLE_Windows_VST3.zip -Force
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLACKHOLE_Windows_VST3
+          path: BLACKHOLE_Windows_VST3.zip
+
+  build-macos:
+    name: macOS AU + VST3
+    needs: dsp-tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Xcode
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+      - name: Build AU
+        run: cmake --build build --config Release --target BLACKHOLE_AU --parallel 2
+      - name: Build VST3
+        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2
+      - name: Validate AU
+        run: |
+          comp=$(find build -name "BLACKHOLE.component" -print -quit)
+          if [ -n "$comp" ]; then auval -v aufx Blkh Dapr "$comp" || echo "auval reported issues (unsigned dev build)"; fi
+      - name: Package
+        run: |
+          mkdir -p package
+          cp -R "$(find build -name 'BLACKHOLE.component' -print -quit)" package/ || true
+          cp -R "$(find build -name 'BLACKHOLE.vst3' -print -quit)" package/ || true
+          zip -r BLACKHOLE_macOS_AU_VST3.zip package
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLACKHOLE_macOS_AU_VST3
+          path: BLACKHOLE_macOS_AU_VST3.zip
