@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Reef Bells" category="Melodic">
+  <PARAM id="gravity" value="35.0"/>
+  <PARAM id="pitchDive" value="-1.00"/>
+  <PARAM id="freeze" value="12.0"/>
+  <PARAM id="absorb" value="40.0"/>
+  <PARAM id="width" value="155.0"/>
+  <PARAM id="mix" value="40.0"/>
+  <PARAM id="output" value="-1.0"/>
+</BH_PRESET>

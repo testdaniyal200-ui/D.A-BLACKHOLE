@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Emergency Dive" category="Creative FX">
+  <PARAM id="gravity" value="95.0"/>
+  <PARAM id="pitchDive" value="-8.00"/>
+  <PARAM id="freeze" value="5.0"/>
+  <PARAM id="absorb" value="90.0"/>
+  <PARAM id="width" value="110.0"/>
+  <PARAM id="mix" value="65.0"/>
+  <PARAM id="output" value="-5.0"/>
+</BH_PRESET>

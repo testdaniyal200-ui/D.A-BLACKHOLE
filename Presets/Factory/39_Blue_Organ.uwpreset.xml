@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Blue Organ" category="Melodic">
+  <PARAM id="gravity" value="45.0"/>
+  <PARAM id="pitchDive" value="0.00"/>
+  <PARAM id="freeze" value="0.0"/>
+  <PARAM id="absorb" value="50.0"/>
+  <PARAM id="width" value="125.0"/>
+  <PARAM id="mix" value="40.0"/>
+  <PARAM id="output" value="-1.0"/>
+</BH_PRESET>

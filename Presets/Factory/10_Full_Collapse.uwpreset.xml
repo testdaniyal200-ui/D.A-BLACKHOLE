@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Full Collapse" category="Essentials">
+  <PARAM id="gravity" value="95.0"/>
+  <PARAM id="pitchDive" value="-6.00"/>
+  <PARAM id="freeze" value="15.0"/>
+  <PARAM id="absorb" value="90.0"/>
+  <PARAM id="width" value="140.0"/>
+  <PARAM id="mix" value="65.0"/>
+  <PARAM id="output" value="-4.0"/>
+</BH_PRESET>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Dark Horizon" category="Creative FX">
+  <PARAM id="gravity" value="85.0"/>
+  <PARAM id="pitchDive" value="-4.00"/>
+  <PARAM id="freeze" value="30.0"/>
+  <PARAM id="absorb" value="80.0"/>
+  <PARAM id="width" value="135.0"/>
+  <PARAM id="mix" value="55.0"/>
+  <PARAM id="output" value="-3.0"/>
+</BH_PRESET>

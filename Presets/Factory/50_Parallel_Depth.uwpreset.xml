@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Parallel Depth" category="Creative FX">
+  <PARAM id="gravity" value="70.0"/>
+  <PARAM id="pitchDive" value="-6.00"/>
+  <PARAM id="freeze" value="50.0"/>
+  <PARAM id="absorb" value="65.0"/>
+  <PARAM id="width" value="180.0"/>
+  <PARAM id="mix" value="50.0"/>
+  <PARAM id="output" value="-3.0"/>
+</BH_PRESET>

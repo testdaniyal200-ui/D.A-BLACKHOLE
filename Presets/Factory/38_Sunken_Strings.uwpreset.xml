@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Sunken Strings" category="Melodic">
+  <PARAM id="gravity" value="65.0"/>
+  <PARAM id="pitchDive" value="-1.00"/>
+  <PARAM id="freeze" value="15.0"/>
+  <PARAM id="absorb" value="65.0"/>
+  <PARAM id="width" value="150.0"/>
+  <PARAM id="mix" value="50.0"/>
+  <PARAM id="output" value="-3.0"/>
+</BH_PRESET>

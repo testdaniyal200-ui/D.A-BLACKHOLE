@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="First Sink" category="Essentials">
+  <PARAM id="gravity" value="25.0"/>
+  <PARAM id="pitchDive" value="-1.00"/>
+  <PARAM id="freeze" value="0.0"/>
+  <PARAM id="absorb" value="35.0"/>
+  <PARAM id="width" value="100.0"/>
+  <PARAM id="mix" value="35.0"/>
+  <PARAM id="output" value="0.0"/>
+</BH_PRESET>

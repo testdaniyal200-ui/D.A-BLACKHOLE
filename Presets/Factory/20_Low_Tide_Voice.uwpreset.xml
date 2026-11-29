@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Low Tide Voice" category="Vocals">
+  <PARAM id="gravity" value="55.0"/>
+  <PARAM id="pitchDive" value="-4.00"/>
+  <PARAM id="freeze" value="0.0"/>
+  <PARAM id="absorb" value="65.0"/>
+  <PARAM id="width" value="110.0"/>
+  <PARAM id="mix" value="45.0"/>
+  <PARAM id="output" value="-3.0"/>
+</BH_PRESET>

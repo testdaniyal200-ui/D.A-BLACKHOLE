@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BH_PRESET version="1" name="Surface Return" category="Creative FX">
+  <PARAM id="gravity" value="20.0"/>
+  <PARAM id="pitchDive" value="2.00"/>
+  <PARAM id="freeze" value="0.0"/>
+  <PARAM id="absorb" value="30.0"/>
+  <PARAM id="width" value="130.0"/>
+  <PARAM id="mix" value="30.0"/>
+  <PARAM id="output" value="0.0"/>
+</BH_PRESET>

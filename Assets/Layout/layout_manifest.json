@@ -1,0 +1,126 @@
+{
+  "project": {
+    "brand": "D.A Production",
+    "plugin_name": "BLACKHOLE",
+    "version": "1.0.0",
+    "design_family": "Clean Minimalism — Black Edition",
+    "reference_image": "images/blackhole_09c_final_reference.jpg",
+    "coordinate_system": "top-left origin, pixels, base resolution"
+  },
+  "interface": {
+    "base_width": 1400,
+    "base_height": 780,
+    "aspect_ratio": "4:3 adaptable (720x540 min to 1600x1200 max, resizable)",
+    "min_width": 720,
+    "min_height": 540,
+    "max_width": 1600,
+    "max_height": 1200,
+    "background": {
+      "asset": "Assets/Backgrounds/chassis_clean.png",
+      "z": 0,
+      "bounds": { "x": 0, "y": 0, "w": 1400, "h": 780 }
+    },
+    "corner_screws": {
+      "z": 1,
+      "positions": [
+        { "cx": 45,  "cy": 45 },
+        { "cx": 1355, "cy": 45 },
+        { "cx": 45,  "cy": 735 },
+        { "cx": 1355, "cy": 735 }
+      ],
+      "diameter": 26
+    }
+  },
+  "typography": {
+    "z": 10,
+    "title": {
+      "text": "BLACKHOLE",
+      "asset_type": "dynamic_text",
+      "font_style": "bold geometric sans, white #FFFFFF",
+      "bounds": { "x": 70, "y": 45, "w": 420, "h": 70 },
+      "font_size_base": 58
+    },
+    "brand": {
+      "text": "D.A Production",
+      "asset_type": "dynamic_text",
+      "font_style": "regular sans, white #FFFFFF",
+      "bounds": { "x": 1040, "y": 55, "w": 300, "h": 45 },
+      "font_size_base": 30,
+      "align": "right"
+    }
+  },
+  "display": {
+    "z": 5,
+    "bezel": {
+      "asset": "Assets/Display/display_bezel.png",
+      "bounds": { "x": 515, "y": 75, "w": 370, "h": 370 },
+      "center": { "cx": 700, "cy": 260 }
+    },
+    "visualizer": {
+      "layers": [
+        { "name": "ring_glow",   "asset": "Assets/Visualizer/blackhole_ring.png", "bounds": { "x": 560, "y": 105, "w": 280, "h": 280 }, "audio_reactive": true, "driver": "low-band RMS -> scale, mid-band -> ripple, high-band -> shimmer" },
+        { "name": "starfield",   "asset": "procedural", "audio_reactive": true, "driver": "high-band energy -> particle drift" },
+        { "name": "lens_distort","asset": "procedural", "audio_reactive": true, "driver": "input amplitude -> refraction amount" }
+      ],
+      "clip_mask": { "shape": "circle", "cx": 700, "cy": 260, "r": 165 },
+      "fps_target": 30,
+      "toggle": "LIVE/STILL"
+    }
+  },
+  "preset_bar": {
+    "z": 6,
+    "bounds": { "x": 535, "y": 455, "w": 330, "h": 42 },
+    "text": { "template": "PRESET: {name}", "align": "center", "font_size_base": 20, "color": "#E8EDF3" },
+    "click_area": "opens categorized preset menu (50 presets / 5 groups)",
+    "prev_button": { "asset": "Assets/Buttons/preset_arrows.png", "region": "left half", "bounds": { "x": 755, "y": 458, "w": 50, "h": 36 } },
+    "next_button": { "asset": "Assets/Buttons/preset_arrows.png", "region": "right half", "bounds": { "x": 805, "y": 458, "w": 50, "h": 36 } }
+  },
+  "controls": {
+    "z": 8,
+    "knob_size": { "w": 130, "h": 130 },
+    "value_label_y": 525,
+    "knob_row_y": 555,
+    "led_y": 690,
+    "name_label_y": 715,
+    "knobs": [
+      { "id": "gravity",    "label": "GRAVITY",     "cx": 165,  "min": 0,    "max": 100,  "default": 40,   "unit": "%",   "curve": "linear",   "param_id": "gravity",    "dsp": "spectral gravity pull strength" },
+      { "id": "pitchDive",  "label": "PITCH DIVE",  "cx": 345,  "min": -12,  "max": 12,   "default": 0,    "unit": "st",  "curve": "linear",   "param_id": "pitchDive",  "dsp": "pitch dive depth semitones" },
+      { "id": "freeze",     "label": "FREEZE",      "cx": 525,  "min": 0,    "max": 100,  "default": 0,    "unit": "%",   "linear": true, "param_id": "freeze",     "dsp": "spectral freeze amount", "toggle_led": true },
+      { "id": "absorb",     "label": "ABSORB",      "cx": 705,  "min": 0,    "max": 100,  "default": 50,   "unit": "%",   "curve": "linear",   "param_id": "absorb",     "dsp": "frequency absorption (feedback comb)" },
+      { "id": "width",      "label": "WIDTH",       "cx": 885,  "min": 0,    "max": 200,  "default": 100,  "unit": "%",   "curve": "linear",   "param_id": "width",      "dsp": "wet mid/side width" },
+      { "id": "mix",        "label": "MIX",         "cx": 1065, "min": 0,    "max": 100,  "default": 50,   "unit": "%",   "curve": "linear",   "param_id": "mix",        "dsp": "dry/wet blend" },
+      { "id": "output",     "label": "OUTPUT",      "cx": 1245, "min": -24,  "max": 12,   "default": 0,    "unit": "dB",  "curve": "linear",   "param_id": "output",     "dsp": "output gain" }
+    ],
+    "knob_layers": [
+      { "name": "body",      "asset": "Assets/Knobs/knob_master.png",       "rotates": false },
+      { "name": "pointer",   "asset": "Assets/Knobs/knob_pointer_layer.png","rotates": true,  "pivot": "knob center", "angle_map": "normalized param -> -135deg .. +135deg" },
+      { "name": "arc_glow",  "asset": "procedural",                          "rotates": false, "draws": "illuminated parameter arc" },
+      { "name": "led",       "asset": "Assets/Buttons/led_indicator.png",    "rotates": false, "state": "on when param != default" }
+    ],
+    "mouse": {
+      "drag": "vertical",
+      "wheel": true,
+      "double_click": "reset to default",
+      "modifier_fine": "shift = fine adjust",
+      "automation": "host gestures + APVTS attachments"
+    }
+  },
+  "power_bypass": {
+    "z": 9,
+    "asset": "Assets/Buttons/power_button.png",
+    "bounds": { "x": 1300, "y": 455, "w": 44, "h": 44 },
+    "param_id": "bypass",
+    "behavior": "smoothed bypass transition"
+  },
+  "z_order": [
+    "background (0)", "screws (1)", "typography (10)",
+    "display bezel (5)", "visualizer layers (5)",
+    "preset bar (6)", "knobs + labels (8)", "power (9)"
+  ],
+  "notes": [
+    "All values dynamic — never baked into images.",
+    "Visualizer never modifies audio; disabling animation changes nothing in DSP.",
+    "Assets at >= 2x base resolution; knob master 1024x1024.",
+    "Transparent PNGs for controls; verify no edge halos."
+  ]
+}
