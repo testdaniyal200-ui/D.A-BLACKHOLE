@@ -48,9 +48,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 2>&1 | tee configure.log
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DBH_BUILD_PROCESSOR_TESTS=ON 2>&1 | tee configure.log
       - name: Build
-        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2 2>&1 | tee compile.log
+        run: cmake --build build --config Release --target BLACKHOLE_VST3 BH_ProcessorTests BH_DSPTests --parallel 2 2>&1 | tee compile.log
+      - name: Run JUCE and DSP regression tests
+        run: ctest --test-dir build -C Release --output-on-failure --verbose 2>&1 | tee processor-tests.log
       - name: Package
         shell: pwsh
         run: |
@@ -66,7 +68,7 @@ jobs:
       - name: Expose failure diagnostics
         if: failure()
         run: |
-          for log in configure.log compile.log; do
+          for log in configure.log compile.log processor-tests.log; do
             if [[ -f "$log" ]]; then
               while IFS= read -r line; do
                 line=${line//'%'/'%25'}
@@ -88,10 +90,10 @@ jobs:
       - name: Configure
         run: |
           cmake -S . -B build -G Xcode \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DBH_BUILD_PROCESSOR_TESTS=ON \
             "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" 2>&1 | tee configure.log
       - name: Build AU and VST3
-        run: cmake --build build --config Release --target BLACKHOLE_AU BLACKHOLE_VST3 --parallel 2 2>&1 | tee compile.log
+        run: cmake --build build --config Release --target BLACKHOLE_AU BLACKHOLE_VST3 BH_ProcessorTests BH_DSPTests --parallel 2 2>&1 | tee compile.log
       - name: Validate bundles and architectures
         run: |
           root=build/BLACKHOLE_artefacts/Release
@@ -106,6 +108,8 @@ jobs:
           cp -R build/BLACKHOLE_artefacts/Release/AU/BLACKHOLE.component "$HOME/Library/Audio/Plug-Ins/Components/"
           # auval discovers installed components; -v takes type/subtype/manufacturer, not a path.
           auval -v aufx Blkh Dapr 2>&1 | tee auval.log
+      - name: Run JUCE and DSP regression tests
+        run: ctest --test-dir build -C Release --output-on-failure --verbose 2>&1 | tee processor-tests.log
       - name: Package
         run: |
           mkdir -p package
@@ -121,7 +125,7 @@ jobs:
       - name: Expose failure diagnostics
         if: failure()
         run: |
-          for log in configure.log compile.log auval.log; do
+          for log in configure.log compile.log auval.log processor-tests.log; do
             if [[ -f "$log" ]]; then
               while IFS= read -r line; do
                 line=${line//'%'/'%25'}

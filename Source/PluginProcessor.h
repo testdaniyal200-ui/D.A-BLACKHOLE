@@ -15,6 +15,7 @@ public:
     void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
+    juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter("bypass"); }
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "BLACKHOLE"; }
@@ -61,9 +62,9 @@ private:
     std::atomic<float>* pOutput = nullptr;
     std::atomic<float>* pBypass = nullptr;
 
-    int currentPreset = 0;
-    bool customFlag = false;
-    bool animationLive = true;
+    std::atomic<int> currentPreset{0};
+    std::atomic<bool> customFlag{false};
+    std::atomic<bool> animationLive{true};
 
     std::vector<float> dryL, dryR, tempL, tempR;
 

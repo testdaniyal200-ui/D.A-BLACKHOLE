@@ -215,6 +215,7 @@ void PresetBar::mouseUp(const juce::MouseEvent& e)
 
 void PresetBar::showMenu()
 {
+    juce::Component::SafePointer<PresetBar> safeThis(this);
     juce::PopupMenu menu;
     for (int c = 0; c < static_cast<int>(BH::PresetCategory::Count); ++c) {
         auto cat = static_cast<BH::PresetCategory>(c);
@@ -223,48 +224,58 @@ void PresetBar::showMenu()
         for (int i = 0; i < BH::kPresetsPerCategory; ++i) {
             const int idx = start + i;
             sub.addItem(juce::String(BH::factoryPresets()[static_cast<size_t>(idx)].name),
-                        [this, idx] { proc.loadFactoryPreset(idx); repaint(); });
+                        [safeThis, idx] {
+                            if (safeThis != nullptr) {
+                                safeThis->proc.loadFactoryPreset(idx);
+                                safeThis->repaint();
+                            }
+                        });
         }
         menu.addSubMenu(BH::categoryName(cat), sub);
     }
     menu.addSeparator();
-    menu.addItem("Save User Preset...", [this] {
+    menu.addItem("Save User Preset...", [safeThis] {
+        if (safeThis == nullptr) return;
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                        .getChildFile("D.A Production")
                        .getChildFile("BLACKHOLE")
                        .getChildFile("Presets");
-        dir.createDirectory();
-        auto chooser = std::make_shared<juce::FileChooser>(
+        if (dir.createDirectory().failed()) return;
+        safeThis->fileChooser = std::make_unique<juce::FileChooser>(
             "Save preset", dir.getChildFile("MyPreset.uwpreset"), "*.uwpreset");
-        chooser->launchAsync(juce::FileBrowserComponent::saveMode |
+        safeThis->fileChooser->launchAsync(juce::FileBrowserComponent::saveMode |
+                                 juce::FileBrowserComponent::canSelectFiles |
                                  juce::FileBrowserComponent::warnAboutOverwriting,
-                             [this, chooser](const juce::FileChooser& fc) {
+                             [safeThis](const juce::FileChooser& fc) {
+                                 if (safeThis == nullptr) return;
                                  auto f = fc.getResult();
                                  if (f == juce::File()) return;
                                  juce::MemoryBlock mb;
-                                 proc.getStateInformation(mb);
-                                 f.replaceWithData(mb.getData(), mb.getSize());
-                                 proc.setCustom(true);
-                                 repaint();
+                                 safeThis->proc.getStateInformation(mb);
+                                 if (f.replaceWithData(mb.getData(), mb.getSize())) {
+                                     safeThis->proc.setCustom(true);
+                                     safeThis->repaint();
+                                 }
                              });
     });
-    menu.addItem("Load User Preset...", [this] {
+    menu.addItem("Load User Preset...", [safeThis] {
+        if (safeThis == nullptr) return;
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
                        .getChildFile("D.A Production")
                        .getChildFile("BLACKHOLE")
                        .getChildFile("Presets");
-        dir.createDirectory();
-        auto chooser = std::make_shared<juce::FileChooser>(
+        safeThis->fileChooser = std::make_unique<juce::FileChooser>(
             "Load preset", dir, "*.uwpreset");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode |
+        safeThis->fileChooser->launchAsync(juce::FileBrowserComponent::openMode |
                                  juce::FileBrowserComponent::canSelectFiles,
-                             [this, chooser](const juce::FileChooser& fc) {
+                             [safeThis](const juce::FileChooser& fc) {
+                                 if (safeThis == nullptr) return;
                                  auto f = fc.getResult();
                                  juce::MemoryBlock mb;
-                                 if (f.existsAsFile() && f.loadFileAsData(mb))
-                                     proc.setStateInformation(mb.getData(), (int)mb.getSize());
-                                 proc.setCustom(true);
-                                 repaint();
+                                 if (f.existsAsFile() && f.getSize() <= 1024 * 1024 && f.loadFileAsData(mb)) {
+                                     safeThis->proc.setStateInformation(mb.getData(), (int)mb.getSize());
+                                     safeThis->repaint();
+                                 }
                              });
     });
 

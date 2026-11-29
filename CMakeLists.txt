@@ -61,3 +61,13 @@ enable_testing()
 add_executable(BH_DSPTests Tests/DSPTests.cpp)
 target_include_directories(BH_DSPTests PRIVATE Source)
 add_test(NAME DSPTests COMMAND BH_DSPTests)
+
+# Optional JUCE wrapper regression tests (no DAW required).
+option(BH_BUILD_PROCESSOR_TESTS "Build JUCE processor integration tests" OFF)
+if(BH_BUILD_PROCESSOR_TESTS)
+    juce_add_console_app(BH_ProcessorTests PRODUCT_NAME "BLACKHOLE Processor Tests")
+    target_sources(BH_ProcessorTests PRIVATE Tests/ProcessorTests.cpp)
+    target_include_directories(BH_ProcessorTests PRIVATE Source)
+    target_link_libraries(BH_ProcessorTests PRIVATE BLACKHOLE juce::juce_audio_utils)
+    add_test(NAME ProcessorTests COMMAND BH_ProcessorTests)
+endif()

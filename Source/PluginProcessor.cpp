@@ -65,7 +65,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlackholeAudioProcessor::cre
 
 void BlackholeAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
-    dsp.prepare(sampleRate, samplesPerBlock);
+    const auto capacity = static_cast<size_t>(juce::jmax(1, samplesPerBlock));
+    dryL.assign(capacity, 0.0f); dryR.assign(capacity, 0.0f);
+    tempL.assign(capacity, 0.0f); tempR.assign(capacity, 0.0f);
+    dsp.prepare(sampleRate, juce::jmax(1, samplesPerBlock));
     pushParamsToEngine();
 }
 
@@ -96,27 +99,28 @@ void BlackholeAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int numCh = juce::jmin(buffer.getNumChannels(), 2);
-
+    if (numCh == 0 || n == 0 || dryL.empty()) return;
     pushParamsToEngine();
 
-    float* ch[2] = { buffer.getWritePointer(0),
-                     numCh > 1 ? buffer.getWritePointer(1) : buffer.getWritePointer(0) };
-
-    // visualizer analysis uses PRE-effect input
-    dsp.publishAnalysis(ch[0], numCh > 1 ? ch[1] : ch[0], n);
-
-    // engine works on stereo; for mono duplicate
-    if (numCh == 1) {
-        tempL.resize(n); tempR.resize(n);
-        std::memcpy(tempL.data(), ch[0], sizeof(float) * n);
-        std::memcpy(tempR.data(), ch[0], sizeof(float) * n);
-        dsp.process(ch[0], ch[1], tempL.data(), tempR.data(), n);
-    } else {
-        // process in-place-safe: copy dry first
-        dryL.resize(n); dryR.resize(n);
-        std::memcpy(dryL.data(), ch[0], sizeof(float) * n);
-        std::memcpy(dryR.data(), ch[1], sizeof(float) * n);
-        dsp.process(ch[0], ch[1], dryL.data(), dryR.data(), n);
+    // Preallocated scratch, including for hosts sending more than their advertised maximum.
+    // Separate stereo destinations avoid aliasing the two engine outputs on mono buses.
+    for (int offset = 0; offset < n;) {
+        const int count = juce::jmin(n - offset, static_cast<int>(dryL.size()));
+        const float* left = buffer.getReadPointer(0, offset);
+        const float* right = buffer.getReadPointer(numCh > 1 ? 1 : 0, offset);
+        std::memcpy(dryL.data(), left, sizeof(float) * static_cast<size_t>(count));
+        std::memcpy(dryR.data(), right, sizeof(float) * static_cast<size_t>(count));
+        dsp.publishAnalysis(dryL.data(), dryR.data(), count);
+        dsp.process(tempL.data(), tempR.data(), dryL.data(), dryR.data(), count);
+        if (numCh == 1) {
+            auto* out = buffer.getWritePointer(0, offset);
+            for (int i = 0; i < count; ++i)
+                out[i] = 0.5f * (tempL[static_cast<size_t>(i)] + tempR[static_cast<size_t>(i)]);
+        } else {
+            buffer.copyFrom(0, offset, tempL.data(), count);
+            buffer.copyFrom(1, offset, tempR.data(), count);
+        }
+        offset += count;
     }
 }
 
@@ -191,9 +195,9 @@ juce::String BlackholeAudioProcessor::currentPresetName() const
 void BlackholeAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty("presetIndex", currentPreset, nullptr);
-    state.setProperty("custom", customFlag, nullptr);
-    state.setProperty("animationLive", animationLive, nullptr);
+    state.setProperty("presetIndex", currentPreset.load(), nullptr);
+    state.setProperty("custom", customFlag.load(), nullptr);
+    state.setProperty("animationLive", animationLive.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -201,10 +205,11 @@ void BlackholeAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 void BlackholeAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
+        if (!xml->hasTagName(apvts.state.getType())) return;
         auto state = juce::ValueTree::fromXml(*xml);
         if (state.isValid()) {
             apvts.replaceState(state);
-            currentPreset = static_cast<int>(state.getProperty("presetIndex", 0));
+            currentPreset = juce::jlimit(0, BH::kNumPresets - 1, static_cast<int>(state.getProperty("presetIndex", 0)));
             customFlag = static_cast<bool>(state.getProperty("custom", false));
             animationLive = static_cast<bool>(state.getProperty("animationLive", true));
         }

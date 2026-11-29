@@ -43,6 +43,7 @@ public:
     void refresh();
 private:
     void showMenu();
+    std::unique_ptr<juce::FileChooser> fileChooser;
     BlackholeAudioProcessor& proc;
     juce::Rectangle<int> nameArea, prevArea, nextArea;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetBar)
