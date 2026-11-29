@@ -234,7 +234,7 @@ void PresetBar::showMenu()
                        .getChildFile("BLACKHOLE")
                        .getChildFile("Presets");
         dir.createDirectory();
-        autoChooser = std::make_shared<juce::FileChooser>(
+        auto chooser = std::make_shared<juce::FileChooser>(
             "Save preset", dir.getChildFile("MyPreset.uwpreset"), "*.uwpreset");
         chooser->launchAsync(juce::FileBrowserComponent::saveMode |
                                  juce::FileBrowserComponent::warnAboutOverwriting,
@@ -378,14 +378,8 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
         addAndMakeVisible(k);
 
     addAndMakeVisible(powerBtn);
-    powerBtn.setClickingTogglesState(false);
-    powerBtn.onClick = [this] {
-        auto* bp = proc.apvts.getParameter("bypass");
-        const bool on = bp->getValue() < 0.5f;
-        bp->setValueNotifyingHost(on ? 1.0f : 0.0f);
-        powerBtn.setButtonText(on ? "ON" : "BYP");
-        repaint();
-    };
+    powerBtn.setClickingTogglesState(true);
+    powerBtn.setButtonText("BYPASS");
 
     addAndMakeVisible(liveBtn);
     liveBtn.setButtonText(proc.isAnimationLive() ? "LIVE" : "STILL");
@@ -397,9 +391,8 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
     };
 
     bypassAttachment = std::make_unique<juce::ButtonParameterAttachment>(
-        *proc.apvts.getParameter("bypass"), [this](bool on) {
-            powerBtn.setButtonText(on ? "ON" : "BYP");
-        });
+        *proc.apvts.getParameter("bypass"), powerBtn);
+    visualizer.setLive(proc.isAnimationLive());
 
     setSize(1400, 780);
     setResizable(true, true);

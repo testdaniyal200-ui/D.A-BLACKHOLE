@@ -8,68 +8,125 @@ on:
   pull_request:
     branches: [ main, master ]
 
+permissions:
+  contents: read
+
 jobs:
   dsp-tests:
     name: DSP Tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [false, true]
     steps:
       - uses: actions/checkout@v4
       - name: Configure DSP-only tests
-        run: cmake -S . -B build-tests -DBH_DSP_ONLY=ON -DCMAKE_BUILD_TYPE=Release
+        shell: bash
+        run: |
+          flags=()
+          if [[ '${{ matrix.sanitizer }}' == 'true' ]]; then
+            flags+=('-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer' '-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined')
+          fi
+          cmake -S . -B build-tests -DBH_DSP_ONLY=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo "${flags[@]}"
       - name: Build tests
         run: cmake --build build-tests --parallel 2
       - name: Run tests
-        run: ctest --test-dir build-tests --output-on-failure
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build-tests --output-on-failure --verbose
 
   build-windows:
     name: Windows VST3
     needs: dsp-tests
-    runs-on: windows-latest
+    # Keep the installed toolchain consistent with the explicit VS 2022 generator.
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 2>&1 | tee configure.log
       - name: Build
-        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2
+        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2 2>&1 | tee compile.log
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path package | Out-Null
-          Copy-Item -Recurse "build/BLACKHOLE_artefacts/Release/VST3/BLACKHOLE.vst3" package/
+          Copy-Item -Recurse "build/BLACKHOLE_artefacts/Release/VST3/BLACKHOLE.vst3" package/ -ErrorAction Stop
           Compress-Archive -Path package/BLACKHOLE.vst3 -DestinationPath BLACKHOLE_Windows_VST3.zip -Force
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: BLACKHOLE_Windows_VST3
           path: BLACKHOLE_Windows_VST3.zip
+          if-no-files-found: error
+      - name: Expose failure diagnostics
+        if: failure()
+        run: |
+          for log in configure.log compile.log; do
+            if [[ -f "$log" ]]; then
+              while IFS= read -r line; do
+                line=${line//'%'/'%25'}
+                line=${line//$'\r'/'%0D'}
+                echo "::error title=$log::$line"
+              done < <(tail -n 60 "$log")
+            fi
+          done
 
   build-macos:
     name: macOS AU + VST3
     needs: dsp-tests
     runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Configure
-        run: >
-          cmake -S . -B build -G Xcode
-          -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
-      - name: Build AU
-        run: cmake --build build --config Release --target BLACKHOLE_AU --parallel 2
-      - name: Build VST3
-        run: cmake --build build --config Release --target BLACKHOLE_VST3 --parallel 2
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+            "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" 2>&1 | tee configure.log
+      - name: Build AU and VST3
+        run: cmake --build build --config Release --target BLACKHOLE_AU BLACKHOLE_VST3 --parallel 2 2>&1 | tee compile.log
+      - name: Validate bundles and architectures
+        run: |
+          root=build/BLACKHOLE_artefacts/Release
+          test -d "$root/AU/BLACKHOLE.component"
+          test -d "$root/VST3/BLACKHOLE.vst3"
+          for binary in "$root/AU/BLACKHOLE.component/Contents/MacOS/BLACKHOLE" "$root/VST3/BLACKHOLE.vst3/Contents/MacOS/BLACKHOLE"; do
+            lipo -verify_arch arm64 x86_64 "$binary"
+          done
       - name: Validate AU
         run: |
-          comp=$(find build -name "BLACKHOLE.component" -print -quit)
-          if [ -n "$comp" ]; then auval -v aufx Blkh Dapr "$comp" || echo "auval reported issues (unsigned dev build)"; fi
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R build/BLACKHOLE_artefacts/Release/AU/BLACKHOLE.component "$HOME/Library/Audio/Plug-Ins/Components/"
+          # auval discovers installed components; -v takes type/subtype/manufacturer, not a path.
+          auval -v aufx Blkh Dapr 2>&1 | tee auval.log
       - name: Package
         run: |
           mkdir -p package
-          cp -R "$(find build -name 'BLACKHOLE.component' -print -quit)" package/ || true
-          cp -R "$(find build -name 'BLACKHOLE.vst3' -print -quit)" package/ || true
-          zip -r BLACKHOLE_macOS_AU_VST3.zip package
+          cp -R build/BLACKHOLE_artefacts/Release/AU/BLACKHOLE.component package/
+          cp -R build/BLACKHOLE_artefacts/Release/VST3/BLACKHOLE.vst3 package/
+          ditto -c -k --sequesterRsrc --keepParent package BLACKHOLE_macOS_AU_VST3.zip
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: BLACKHOLE_macOS_AU_VST3
           path: BLACKHOLE_macOS_AU_VST3.zip
+          if-no-files-found: error
+      - name: Expose failure diagnostics
+        if: failure()
+        run: |
+          for log in configure.log compile.log auval.log; do
+            if [[ -f "$log" ]]; then
+              while IFS= read -r line; do
+                line=${line//'%'/'%25'}
+                line=${line//$'\r'/'%0D'}
+                echo "::error title=$log::$line"
+              done < <(tail -n 80 "$log")
+            fi
+          done

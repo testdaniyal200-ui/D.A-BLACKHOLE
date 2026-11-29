@@ -99,6 +99,7 @@ public:
         prevTailRe.assign(kNumBins, 0.0f); prevTailIm.assign(kNumBins, 0.0f);
 
         hopCount = 0;
+        holdCounter = 0; freezeEnergy = 0.0f;
         inputRing.assign(kFFTSize + maxBlock, 0.0f);
         outRing.assign(kFFTSize + maxBlock * 2, 0.0f);
         ringRead = 0;
@@ -106,7 +107,7 @@ public:
         // pitch dive: two-tap varispeed delay
         pitchDelay1.assign(static_cast<size_t>(sr * 0.12f) + 8, 0.0f);
         pitchDelay2.assign(pitchDelay1.size(), 0.0f);
-        p1 = p2 = 0.0f;
+        p1 = p2 = wp1 = wp2 = 0.0f;
 
         // absorb: feedback comb + one-pole LP
         comb.assign(static_cast<size_t>(sr * 0.045f) + 8, 0.0f);
@@ -114,11 +115,15 @@ public:
 
         // gravity diffusion delay line
         gravDelay.assign(static_cast<size_t>(sr * 0.08f) + 8, 0.0f);
-        gravIdx = 0;
+        gravIdx = 0; gravLp = gravPhase = 0.0f;
 
         // smooth state
         smMix = 0.5f; smGrav = 0.4f; smFreeze = 0.0f; smAbsorb = 0.5f;
         smPitch = 0.0f; smWidth = 1.0f; smOut = 1.0f;
+
+        bypassSm = 0.0f;
+        smoothLow = smoothMid = smoothHigh = smoothRms = 0.0f;
+        lpAnLow = lpAnMid = 0.0f;
 
         // band energies for visualizer (atomic publication)
         bandLow.store(0.0f); bandMid.store(0.0f); bandHigh.store(0.0f);
@@ -169,17 +174,9 @@ public:
         approach(smWidth, target.width, 0.05f);
         approach(smOut, dbToGain(target.outputDb), 0.05f);
 
-        if (target.bypass) {
-            // smoothed bypass
-            bypassSm += (1.0f - bypassSm) * 0.02f;
-            for (int i = 0; i < n; ++i) {
-                outL[i] = inL[i] * bypassSm + outL[i] * (1.0f - bypassSm);
-                outR[i] = inR[i] * bypassSm + outR[i] * (1.0f - bypassSm);
-            }
-            if (bypassSm > 0.999f) bypassSm = 1.0f;
-            return;
-        }
-        bypassSm += (0.0f - bypassSm) * 0.02f;
+        bypassSm += ((target.bypass ? 1.0f : 0.0f) - bypassSm) * 0.02f;
+        if (target.bypass && bypassSm > 0.999f) bypassSm = 1.0f;
+        if (!target.bypass && bypassSm < 0.001f) bypassSm = 0.0f;
 
         const float mixWet = smMix;
         const float mixDry = 1.0f - mixWet;
@@ -213,8 +210,8 @@ public:
             if (!std::isfinite(outl)) outl = 0.0f;
             if (!std::isfinite(outr)) outr = 0.0f;
 
-            outL[i] = outl * smOut;
-            outR[i] = outr * smOut;
+            outL[i] = dryL * bypassSm + outl * smOut * (1.0f - bypassSm);
+            outR[i] = dryR * bypassSm + outr * smOut * (1.0f - bypassSm);
         }
 
         // --- stage 4: spectral freeze (frame-based, hop processing) ---
@@ -298,7 +295,7 @@ private:
             analysisBuf[hopCount] = 0.5f * (outL[i] + outR[i]);
             ++hopCount;
             if (hopCount >= kFFTSize) {
-                runFreezeFrame(outL, outR, 0); // full frame at boundary (simplified hop)
+                runFreezeFrame(outL, outR, n); // full frame at boundary (simplified hop)
                 hopCount = kHop; // slide
                 std::memmove(analysisBuf.data(), analysisBuf.data() + kHop,
                              sizeof(float) * (kFFTSize - kHop));
@@ -306,7 +303,7 @@ private:
         }
     }
 
-    void runFreezeFrame(float* outL, float* outR, int) {
+    void runFreezeFrame(float* outL, float* outR, int numSamples) {
         // windowed FFT of mono analysis buffer
         for (int i = 0; i < kFFTSize; ++i) {
             re[i] = analysisBuf[i] * window[i];
@@ -342,12 +339,12 @@ private:
         fft.inverse(re.data(), im.data());
 
         // overlap-add windowed result onto output (additive freeze tail)
-        const float gain = frz * 0.5f;
-        for (int i = 0; i < kFFTSize && i < blockSize + kFFTSize; ++i) {
+        const float gain = frz * 0.5f * smMix * (1.0f - bypassSm);
+        for (int i = 0; i < kFFTSize; ++i) {
             float s = re[i] * window[i] * gain;
             // add onto outL/outR region near the end (best-effort OLA)
             int oi = i - kFFTSize / 2;
-            if (oi >= 0 && oi < blockSize) {
+            if (oi >= 0 && oi < numSamples) {
                 outL[oi] += s;
                 outR[oi] += s;
             }

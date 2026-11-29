@@ -7,6 +7,7 @@
 #include <random>
 #include <string>
 #include <memory>
+#include <limits>
 
 using namespace BH;
 
@@ -200,6 +201,46 @@ int main() {
         std::vector<float> in(1024, 0.25f), outL(1024, 0.0f), outR(1024, 0.0f);
         e->process(outL.data(), outR.data(), in.data(), in.data(), 1024);
         CHECK(finiteBuf(outL.data(), 1024), "re-prepare then process");
+    }
+
+    // Irregular host blocks must never write beyond the actual sample count.
+    {
+        auto e = makeEngine(48000.0, 1024);
+        Params p; p.freeze = 1.0f;
+        e->setParams(p);
+        bool ok = true;
+        for (int n : {16, 31, 64, 127, 256, 511, 1024, 2048}) {
+            std::vector<float> in(n, 0.2f), l(n), r(n);
+            for (int k = 0; k < 150; ++k)
+                e->process(l.data(), r.data(), in.data(), in.data(), n);
+            ok = ok && finiteBuf(l.data(), n) && finiteBuf(r.data(), n);
+        }
+        CHECK(ok, "freeze handles actual irregular block lengths");
+    }
+
+    // A new prepare must be equivalent to preparing a fresh engine.
+    {
+        auto used = makeEngine(192000.0, 512);
+        std::vector<float> in(512, 0.2f), l(512), r(512), freshL(512), freshR(512);
+        for (int k = 0; k < 60; ++k)
+            used->process(l.data(), r.data(), in.data(), in.data(), 512);
+        used->prepare(8000.0, 512);
+        auto fresh = makeEngine(8000.0, 512);
+        used->process(l.data(), r.data(), in.data(), in.data(), 512);
+        fresh->process(freshL.data(), freshR.data(), in.data(), in.data(), 512);
+        CHECK(l == freshL && r == freshR, "prepare resets all audio state");
+    }
+
+    // Bypass must use current input, not the previous contents of output buffers.
+    {
+        auto e = makeEngine();
+        std::vector<float> in(512, 0.25f), l(512), r(512);
+        e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        Params p; p.bypass = true; e->setParams(p);
+        std::fill(l.begin(), l.end(), std::numeric_limits<float>::quiet_NaN());
+        std::fill(r.begin(), r.end(), std::numeric_limits<float>::quiet_NaN());
+        e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        CHECK(finiteBuf(l.data(), 512) && finiteBuf(r.data(), 512), "bypass ignores output storage contents");
     }
 
     std::printf("\nDSP checks: %d passed, %d failed (total %d)\n",
