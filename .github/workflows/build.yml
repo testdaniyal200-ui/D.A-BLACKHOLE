@@ -80,6 +80,16 @@ jobs:
               done < <(tail -n 60 "$log")
             fi
           done
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLACKHOLE_Windows_failure_logs
+          path: |
+            configure.log
+            compile.log
+            processor-tests.log
+          if-no-files-found: ignore
 
   build-macos:
     name: macOS AU + VST3
@@ -161,3 +171,14 @@ jobs:
               done < <(tail -n 80 "$log")
             fi
           done
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BLACKHOLE_macOS_failure_logs
+          path: |
+            configure.log
+            compile.log
+            auval.log
+            processor-tests.log
+          if-no-files-found: ignore
