@@ -1,230 +1,405 @@
 // BLACKHOLE — PluginEditor.cpp
 // The editor renders the reference design (Reference.jpg) as the static base,
-// then overlays the dynamic elements (rotating knob pointers, value readouts,
-// LED states, preset name, animated ring glow) on top.
+// with the static value/preset text and the FREEZE toggle erased (filled black)
+// so the dynamic overlays can be drawn exactly once on top. A single uniform
+// scale factor drives every font, band, knob, LED and the ring at every size.
 #include "PluginEditor.h"
 #include "ReferenceImage.h"
 
 namespace {
-// Reference design geometry (1408 x 768), from Assets/Layout/layout_manifest.json.
-constexpr int    kRefW = 1408;
-constexpr int    kRefH = 768;
+// Reference design geometry (1408 x 768), from Assets/Layout/layout_manifest.json
+// and pixel measurements of Assets/Reference/Reference.jpg.
+constexpr int kRefW = 1408, kRefH = 768;
 
-// Knob columns (centre x) and the vertical bands of the control column.
-constexpr int    kKnobCx[7]      = {165, 345, 525, 705, 885, 1065, 1245};
-constexpr int    kKnobColTop     = 505;   // value readout band
-constexpr int    kKnobBodyTop    = 555;   // knob body band
-constexpr int    kKnobBodyH      = 130;
-constexpr int    kKnobLEDBand    = 690;   // LED row
-constexpr int    kKnobNameBand   = 715;   // name label (in reference)
+// Knob column centre x (GRAVITY .. OUTPUT).
+constexpr int kKnobCx[7] = {165, 345, 525, 705, 885, 1065, 1245};
 
-// Display bezel (ring) centre + radius.
-constexpr int    kDispCx = 700, kDispCy = 260, kDispR = 165;
+// Knob body: filled dim circle ~90 px, centre y 606, radius 45.
+constexpr int kKnobBodyCy = 606, kKnobBodyR = 45;
 
-// Preset bar bounds.
-constexpr int    kPresetX = 535, kPresetY = 455, kPresetW = 330, kPresetH = 42;
+// Value readout band (text rows 510-525), drawn once dynamically.
+constexpr int kValueY = 508, kValueH = 20;
 
-// Power button centre.
-constexpr int    kPowerCx = 1322, kPowerCy = 477;
+// LED row: round dot centre y 683, ~11 px.
+constexpr int kLEDcy = 683;
+
+// FREEZE toggle switch: track rect + knob.
+constexpr int kToggleX = 500, kToggleY = 670, kToggleW = 56, kToggleH = 26;
+
+// Preset bar: x 535-865, y 455-497. Text drawn once at the reference position.
+constexpr int kPresetTextX = 595, kPresetTextY = 459, kPresetTextW = 182, kPresetTextH = 18;
+
+// Black-hole ring: single soft ring 132 x 132, centre (704, 248).
+constexpr int kRingCx = 704, kRingCy = 248, kRingR = 66;
+} // namespace
+
+BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProcessor& p)
+    : AudioProcessorEditor(&p), proc(p)
+{
+    // Load the embedded reference design as the static base background.
+    refBackground = juce::ImageFileFormat::loadFrom(
+        BH::referenceJpgData, (size_t)BH::referenceJpgDataSize);
+
+    // Control definitions. Order matches kKnobCx and the parameter IDs.
+    struct KnobDef { const char* id; const char* label; const char* unit;
+                     double lo, hi, def, step; bool toggle; };
+    const KnobDef defs[7] = {
+        {"gravity",  "GRAVITY",   "Hz",   0.0,  10.0,  4.2,  0.01, false},
+        {"pitchDive","PITCH DIVE","%",    0.0, 100.0, 60.0,  0.1,  false},
+        {"freeze",   "FREEZE",    "OFF",  0.0, 100.0,  0.0,  1.0,  true },
+        {"absorb",   "ABSORB",    "",     0.0,  10.0,  8.5,  0.01, false},
+        {"width",    "WIDTH",     "%",    0.0, 200.0, 95.0,  0.1,  false},
+        {"mix",      "MIX",       "%",    0.0, 100.0, 45.0,  0.1,  false},
+        {"output",   "OUTPUT",    "dB",  -24.0, 12.0,  2.1,  0.01, false},
+    };
+
+    for (int i = 0; i < 7; ++i) {
+        auto& k = knobs[i];
+        k.id = defs[i].id;
+        k.label = defs[i].label;
+        k.unit = defs[i].unit;
+        k.minV = defs[i].lo;
+        k.maxV = defs[i].hi;
+        k.defaultRaw = defs[i].def;
+        k.toggle = defs[i].toggle;
+
+        k.slider.setRange(defs[i].lo, defs[i].hi, defs[i].step);
+        k.slider.setValue(defs[i].def, juce::sendNotificationSync);
+        k.slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        k.slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+
+        int idx = i;
+        k.slider.onValueChange = [this, idx] { refreshKnob(idx); };
+        refreshKnob(i);
+
+        attachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
+            proc.apvts, defs[i].id, k.slider);
+    }
+
+    // Preset-bar hit areas (reference coordinates). The chevrons live at
+    // x ≈ 782 (<) and x ≈ 808 (>); align the clickable areas to them so the
+    // previous/next buttons actually respond where the chevrons are drawn.
+    nameArea = juce::Rectangle<float>(539.0f, 459.0f, 229.0f, 18.0f);
+    prevArea = juce::Rectangle<float>(770.0f, 457.0f, 25.0f, 23.0f);
+    nextArea = juce::Rectangle<float>(800.0f, 457.0f, 25.0f, 23.0f);
+
+    setSize(kRefW, kRefH);
+    setResizable(true, true);
+    setResizeLimits(720, 540, 1600, 1200);
+    resized();
+
+    live = proc.isAnimationLive();
+    startTimerHz(30);
 }
 
-// ======================== Knob ========================
-BlackholeKnob::BlackholeKnob(juce::AudioProcessorValueTreeState& st,
-                             const juce::String& id, const juce::String& lbl,
-                             const juce::String& u, double lo, double hi)
-    : apvts(st), paramId(id), label(lbl), unitStr(u), minV(lo), maxV(hi)
+// ======================== geometry ========================
+juce::Point<float> BlackholeAudioProcessorEditor::mapPt(int rx, int ry) const
 {
-    addAndMakeVisible(slider);
-    slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-    slider.setRange(minV, maxV);
-    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
-        apvts, paramId, slider);
-    slider.onValueChange = [this] { refreshDisplay(); };
-    slider.onDragStart = [this] { dragStartNorm = (float)slider.getValue(); };
-    refreshDisplay();
-    setWantsKeyboardFocus(true);
+    return { ox + rx * scale, oy + ry * scale };
 }
 
-void BlackholeKnob::resized()
+juce::Rectangle<float> BlackholeAudioProcessorEditor::rect(int rx, int ry, int rw, int rh) const
 {
-    scale = juce::jlimit(0.6f, 1.6f, static_cast<float>(getWidth()) / 140.0f);
+    return { ox + rx * scale, oy + ry * scale, rw * scale, rh * scale };
 }
 
-void BlackholeKnob::refreshDisplay()
+// ======================== value formatting ========================
+void BlackholeAudioProcessorEditor::formatValue(BH::BHKnob& k, double v)
 {
-    const double v = slider.getValue();
-    if (unitStr == "%")
-        valueText = juce::String(static_cast<int>(std::round(v))) + " %";
-    else if (unitStr == "dB")
-        valueText = (v >= 0.0 ? "+" : "") + juce::String(v, 1) + " dB";
-    else if (unitStr == "st")
-        valueText = (std::abs(v) < 0.005 ? "0 st" : juce::String(v, 1) + " st");
+    if (k.unit == "Hz")
+        k.valueText = juce::String(v, 1) + " Hz";
+    else if (k.unit == "%")
+        k.valueText = juce::String(static_cast<int>(std::round(v))) + " %";
+    else if (k.unit == "OFF")
+        k.valueText = (v <= 0.0) ? "OFF" : "ON";
+    else if (k.unit == "dB")
+        k.valueText = (v >= 0.0 ? "+" : "") + juce::String(v, 1) + " dB";
     else
-        valueText = juce::String(v, 2);
+        k.valueText = juce::String(v, 1); // plain number (Absorb)
+}
 
-    double def = minV < 0 ? 0.0 : minV;
-    if (paramId == "gravity") def = 40.0;
-    else if (paramId == "absorb") def = 50.0;
-    else if (paramId == "mix") def = 50.0;
-    else if (paramId == "width") def = 100.0;
-    isDefault = std::abs(v - def) < 0.001;
+void BlackholeAudioProcessorEditor::refreshKnob(int i)
+{
+    formatValue(knobs[i], knobs[i].slider.getValue());
     repaint();
 }
 
-void BlackholeKnob::paint(juce::Graphics& g)
+// ======================== paint ========================
+void BlackholeAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    const float s = scale;
-
-    // The knob body circle is part of the reference background; we draw only the
-    // dynamic overlay: value readout, illuminated arc, pointer, LED.
-    // Knob centre: the body band starts at kKnobBodyTop within the column.
-    const float bodyTop = (float)(kKnobBodyTop - kKnobColTop) * s;
-    const float cx = r.getWidth() * 0.5f;
-    const float cy = bodyTop + (kKnobBodyH * 0.5f) * s;
-    const float rad = (kKnobBodyH * 0.42f) * s;
-
-    // value readout (above the knob)
-    g.setColour(juce::Colours::whitesmoke);
-    g.setFont(juce::Font(juce::FontOptions(15.0f * s)));
-    g.drawText(valueText,
-               juce::Rectangle<float>(cx - 45.0f * s, r.getY(), 90.0f * s, 20.0f * s),
-               juce::Justification::centred);
-
-    // illuminated parameter arc (-135deg .. current angle)
-    const float norm = (float)((slider.getValue() - minV) / (maxV - minV));
-    const float ang = juce::degreesToRadians(-135.0f + 270.0f * norm);
-    juce::Path arc;
-    arc.addCentredArc(cx, cy, rad * 1.06f, rad * 1.06f,
-                      juce::degreesToRadians(-135.0f), ang, true);
-    g.setColour(juce::Colour(0xffdfeaf5).withAlpha(0.92f));
-    g.strokePath(arc, juce::PathStrokeType(2.6f * s));
-
-    // pointer
-    g.setColour(juce::Colours::white);
-    const float px = cx + std::sin(ang) * rad * 0.82f;
-    const float py = cy - std::cos(ang) * rad * 0.82f;
-    g.drawLine(cx, cy, px, py, 2.6f * s);
-    g.fillEllipse(cx - 3.0f * s, cy - 3.0f * s, 6.0f * s, 6.0f * s);
-
-    // LED (lit when parameter != default)
-    const float ledY = (float)(kKnobLEDBand - kKnobColTop) * s;
-    const float lx = cx, ly = ledY;
-    if (isDefault) {
-        g.setColour(juce::Colour(0xff3a3f46));
-        g.fillEllipse(lx - 4.0f * s, ly - 4.0f * s, 8.0f * s, 8.0f * s);
-    } else {
-        g.setColour(juce::Colours::white.withAlpha(0.30f));
-        g.fillEllipse(lx - 8.0f * s, ly - 8.0f * s, 16.0f * s, 16.0f * s);
-        g.setColour(juce::Colour(0xffdfeaf5));
-        g.fillEllipse(lx - 4.0f * s, ly - 4.0f * s, 8.0f * s, 8.0f * s);
+    if (refBackground.isValid())
+        g.drawImage(refBackground, rect(0, 0, kRefW, kRefH));
+    else {
+        g.setColour(juce::Colour(0xff0c0e11));
+        g.fillAll();
     }
-}
 
-void BlackholeKnob::setValueFromDelta(float dy)
-{
-    const float range = (float)(maxV - minV);
-    float delta = -dy / 180.0f * range;
-    if (juce::ModifierKeys::currentModifiers.isShiftDown()) delta *= 0.2f;
-    double v = juce::jlimit(minV, maxV, (double)(dragStartNorm + delta));
-    slider.setValue(v, juce::sendNotificationSync);
-}
+    // Erase the static value / preset text and the static FREEZE toggle from the
+    // base by painting black over those regions (their local background is
+    // black), so the dynamic overlays below are drawn exactly once — no ghosting.
+    // Per-knob recess widths measured from the reference (avoids black patches
+    // on the surrounding gray chassis).
+    static const int kValueErase[7][4] = {
+        {135, 509, 64, 18},  // GRAVITY   136-198
+        {320, 509, 48, 18},  // PITCH DIVE 321-366
+        {505, 509, 40, 18},  // FREEZE    506-543
+        {688, 509, 32, 18},  // ABSORB    689-718
+        {861, 509, 44, 18},  // WIDTH     862-902
+        {1041, 509, 43, 18}, // MIX       1042-1081
+        {1205, 509, 74, 18}, // OUTPUT   1206-1276
+    };
+    g.setColour(juce::Colours::black);
+    for (int i = 0; i < 7; ++i)
+        g.fillRect(rect(kValueErase[i][0], kValueErase[i][1], kValueErase[i][2], kValueErase[i][3]));
+    g.fillRect(rect(595, 458, 183, 18));  // preset text (chevrons stay in base)
+    g.fillRect(rect(478, 654, 95, 47));  // FREEZE toggle area
 
-void BlackholeKnob::mouseDown(const juce::MouseEvent& e)
-{
-    dragStartNorm = (float)slider.getValue();
-    dragStartY = e.position.y;
-    if (auto* param = apvts.getParameter(paramId))
-        param->beginChangeGesture();
-    gestureActive = true;
-}
+    // Knobs / toggle
+    for (int i = 0; i < 7; ++i) {
+        if (knobs[i].toggle) {
+            // ---- FREEZE toggle switch ----
+            auto track = rect(kToggleX, kToggleY, kToggleW, kToggleH);
+            g.setColour(juce::Colour(0xff26292f));
+            g.fillRoundedRectangle(track, 12.0f * scale);
+            const bool on = knobs[i].slider.getValue() > 50.0;
+            const float kx = on ? track.getX() + track.getWidth() - 12.0f * scale
+                                : track.getX() + 12.0f * scale;
+            const float ky = track.getCentreY();
+            const float kr = 10.0f * scale;
+            g.setColour(on ? juce::Colours::whitesmoke : juce::Colour(0xff454952));
+            g.fillEllipse(kx - kr, ky - kr, kr * 2, kr * 2);
 
-void BlackholeKnob::mouseUp(const juce::MouseEvent&)
-{
-    if (gestureActive) {
-        if (auto* param = apvts.getParameter(paramId))
-            param->endChangeGesture();
-        gestureActive = false;
+            g.setColour(juce::Colours::whitesmoke);
+            g.setFont(juce::Font(juce::FontOptions(15.0f * scale)));
+            g.drawText(knobs[i].valueText,
+                       rect(kKnobCx[i] - 45, kValueY, 90, kValueH),
+                       juce::Justification::centred);
+        } else {
+            // ---- Rotary knob: value text + short pointer + LED ----
+            const int cx = kKnobCx[i];
+            auto center = mapPt(cx, kKnobBodyCy);
+            const float r = kKnobBodyR * scale;
+
+            g.setColour(juce::Colours::whitesmoke);
+            g.setFont(juce::Font(juce::FontOptions(15.0f * scale)));
+            g.drawText(knobs[i].valueText,
+                       rect(cx - 45, kValueY, 90, kValueH),
+                       juce::Justification::centred);
+
+            // Short pointer inside the knob body — no illuminated arc.
+            const double v = knobs[i].slider.getValue();
+            const double norm = (v - knobs[i].minV) / (knobs[i].maxV - knobs[i].minV);
+            const float ang = juce::degreesToRadians(
+                -135.0f + 270.0f * static_cast<float>(juce::jlimit(0.0, 1.0, norm)));
+            const juce::Point<float> tip(
+                center.x + std::sin(ang) * r * 0.62f,
+                center.y - std::cos(ang) * r * 0.62f);
+            g.setColour(juce::Colours::white);
+            g.drawLine(center.x, center.y, tip.x, tip.y, 2.0f * scale);
+            g.fillEllipse(center.x - 2.0f * scale, center.y - 2.0f * scale,
+                          4.0f * scale, 4.0f * scale);
+
+            // LED: uniform bright round dot with soft halo.
+            auto led = mapPt(cx, kLEDcy);
+            const float lr = 6.0f * scale;
+            g.setColour(juce::Colours::whitesmoke.withAlpha(0.22f));
+            g.fillEllipse(led.x - lr * 1.6f, led.y - lr * 1.6f, lr * 3.2f, lr * 3.2f);
+            g.setColour(juce::Colours::whitesmoke);
+            g.fillEllipse(led.x - lr * 0.5f, led.y - lr * 0.5f, lr, lr);
+        }
     }
-}
 
-void BlackholeKnob::mouseDrag(const juce::MouseEvent& e)
-{
-    setValueFromDelta(e.position.y - dragStartY);
-}
-
-void BlackholeKnob::mouseDoubleClick(const juce::MouseEvent&)
-{
-    double def = minV < 0 ? 0.0 : minV;
-    if (paramId == "gravity") def = 40.0;
-    else if (paramId == "absorb") def = 50.0;
-    else if (paramId == "mix") def = 50.0;
-    else if (paramId == "width") def = 100.0;
-    if (auto* param = apvts.getParameter(paramId)) {
-        param->beginChangeGesture();
-        param->setValueNotifyingHost(param->convertTo0to1((float)def));
-        param->endChangeGesture();
-    }
-}
-
-void BlackholeKnob::mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w)
-{
-    const float range = (float)(maxV - minV);
-    double step = range / 100.0 * (w.deltaY > 0 ? 1 : -1) *
-                  (juce::ModifierKeys::currentModifiers.isShiftDown() ? 0.2 : 1.0);
-    if (auto* param = apvts.getParameter(paramId)) {
-        param->beginChangeGesture();
-        param->setValueNotifyingHost(
-            param->convertTo0to1((float)juce::jlimit(minV, maxV, slider.getValue() + step)));
-        param->endChangeGesture();
-    }
-}
-
-// ======================== Preset bar ========================
-PresetBar::PresetBar(BlackholeAudioProcessor& p) : proc(p)
-{
-    setWantsKeyboardFocus(true);
-}
-
-void PresetBar::resized()
-{
-    scale = juce::jlimit(0.7f, 1.5f, static_cast<float>(getHeight()) / 42.0f);
-    auto lb = getLocalBounds();
-    const int arrowW = static_cast<int>(40.0f * scale);
-    nextArea = lb.removeFromRight(arrowW).reduced(2);
-    prevArea = lb.removeFromRight(arrowW).reduced(2);
-    nameArea = lb.reduced(4);
-}
-
-void PresetBar::paint(juce::Graphics& g)
-{
-    // The bar background + arrows are part of the reference; we draw only the
-    // dynamic preset name centred in the bar.
+    // Preset bar: dynamic name drawn once at the reference text position.
     g.setColour(juce::Colours::whitesmoke);
     g.setFont(juce::Font(juce::FontOptions(16.0f * scale)));
-    juce::String txt = "PRESET: " + proc.currentPresetName();
-    g.drawText(txt, nameArea, juce::Justification::centred);
+    g.drawText("PRESET: " + proc.currentPresetName(),
+               rect(kPresetTextX, kPresetTextY, kPresetTextW, kPresetTextH),
+               juce::Justification::centred);
+
+    // Visualizer: a single, very subtle soft glow inside the ring. No second
+    // hard ring, no starfield — the static ring from the reference stays clean.
+    {
+        auto rc = mapPt(kRingCx, kRingCy);
+        const float rad = kRingR * scale;
+        juce::Path clip;
+        clip.addEllipse(rc.x - rad, rc.y - rad, rad * 2, rad * 2);
+        g.saveState();
+        g.reduceClipRegion(clip);
+        const float energy = low * 0.5f + mid * 0.3f + high * 0.5f;
+        const float alpha = juce::jlimit(0.0f, 0.12f, 0.02f + energy * 0.6f);
+        // soft outer halo + brighter core (simple ellipses, no gradient API)
+        g.setColour(juce::Colours::white.withAlpha(alpha * 0.4f));
+        g.fillEllipse(rc.x - rad * 0.9f, rc.y - rad * 0.9f, rad * 1.8f, rad * 1.8f);
+        g.setColour(juce::Colours::white.withAlpha(alpha));
+        g.fillEllipse(rc.x - rad * 0.5f, rc.y - rad * 0.5f, rad, rad);
+        g.restoreState();
+    }
 }
 
-void PresetBar::mouseUp(const juce::MouseEvent& e)
+// ======================== resize (single uniform scale) ========================
+void BlackholeAudioProcessorEditor::resized()
 {
-    auto pos = e.getPosition();
-    if (nextArea.contains(pos)) {
-        int next = (proc.getCurrentPresetIndex() + 1) % BH::kNumPresets;
-        proc.loadFactoryPreset(next);
-    } else if (prevArea.contains(pos)) {
-        int prev = (proc.getCurrentPresetIndex() - 1 + BH::kNumPresets) % BH::kNumPresets;
-        proc.loadFactoryPreset(prev);
-    } else if (nameArea.contains(pos)) {
-        showMenu();
+    // Honour the declared maximum: clamp the editor box itself.
+    if (getWidth() > 1600 || getHeight() > 1200) {
+        setSize(juce::jlimit(720, 1600, getWidth()),
+                juce::jlimit(540, 1200, getHeight()));
+        return;
     }
+    // Single uniform scale factor for everything (fonts, bands, ring).
+    scale = static_cast<float>(juce::jmin(static_cast<double>(getWidth()) / kRefW,
+                                           static_cast<double>(getHeight()) / kRefH));
+    scale = juce::jmax(0.3f, scale);
+    ox = (static_cast<float>(getWidth()) - kRefW * scale) * 0.5f;
+    oy = (static_cast<float>(getHeight()) - kRefH * scale) * 0.5f;
+}
+
+// ======================== animation timer ========================
+void BlackholeAudioProcessorEditor::timerCallback()
+{
+    if (!live) return;
+    auto& e = proc.engine();
+    low  = low  + (e.getBandLow()  - low)  * 0.30f;
+    mid  = mid  + (e.getBandMid()  - mid)  * 0.30f;
+    high = high + (e.getBandHigh() - high) * 0.30f;
+    rms  = rms  + (e.getRmsIn()    - rms)  * 0.25f;
+    phase += 0.05f + low * 1.5f;
     repaint();
 }
 
-void PresetBar::showMenu()
+// ======================== mouse / gestures ========================
+namespace {
+// Map an editor-space point to reference coordinates.
+inline juce::Point<float> toRef(const juce::MouseEvent& e, float ox, float oy, float scale)
 {
-    juce::Component::SafePointer<PresetBar> safeThis(this);
+    return { (e.x - ox) / scale, (e.y - oy) / scale };
+}
+} // namespace
+
+void BlackholeAudioProcessorEditor::mouseDown(const juce::MouseEvent& e)
+{
+    const auto r = toRef(e, ox, oy, scale);
+    const float rx = r.x, ry = r.y;
+
+    // Preset bar
+    if (rx >= 535.0f && rx <= 865.0f && ry >= 455.0f && ry <= 497.0f) {
+        if (prevArea.contains(rx, ry))
+            loadPreset((proc.getCurrentPresetIndex() - 1 + BH::kNumPresets) % BH::kNumPresets);
+        else if (nextArea.contains(rx, ry))
+            loadPreset((proc.getCurrentPresetIndex() + 1) % BH::kNumPresets);
+        else if (nameArea.contains(rx, ry))
+            showPresetMenu();
+        repaint();
+        return;
+    }
+
+    // FREEZE toggle
+    if (rx >= 478.0f && rx <= 572.0f && ry >= 654.0f && ry <= 701.0f) {
+        auto* param = proc.apvts.getParameter(knobs[2].id);
+        if (param) {
+            param->beginChangeGesture();
+            const double nv = knobs[2].slider.getValue() > 50.0 ? 0.0 : 100.0;
+            knobs[2].slider.setValue(nv, juce::sendNotificationSync);
+            param->endChangeGesture();
+        }
+        repaint();
+        return;
+    }
+
+    // Rotary knobs
+    for (int i = 0; i < 7; ++i) {
+        if (knobs[i].toggle) continue;
+        const int cx = kKnobCx[i];
+        if (rx >= cx - 55.0f && rx <= cx + 55.0f && ry >= 545.0f && ry <= 685.0f) {
+            dragKnob = i;
+            dragStartNorm = static_cast<float>(knobs[i].slider.getValue());
+            dragStartY = static_cast<float>(e.y);
+            gestureActive = true;
+            if (auto* param = proc.apvts.getParameter(knobs[i].id))
+                param->beginChangeGesture();
+            return;
+        }
+    }
+}
+
+void BlackholeAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e)
+{
+    if (dragKnob < 0 || !gestureActive) return;
+    auto& k = knobs[dragKnob];
+    const float range = static_cast<float>(k.maxV - k.minV);
+    float delta = -(static_cast<float>(e.y) - dragStartY) / 180.0f * range;
+    if (juce::ModifierKeys::currentModifiers.isShiftDown()) delta *= 0.2f;
+    const double v = juce::jlimit(k.minV, k.maxV,
+                                  static_cast<double>(dragStartNorm + delta));
+    k.slider.setValue(v, juce::sendNotificationSync);
+}
+
+void BlackholeAudioProcessorEditor::mouseUp(const juce::MouseEvent&)
+{
+    if (gestureActive) {
+        if (dragKnob >= 0) {
+            if (auto* param = proc.apvts.getParameter(knobs[dragKnob].id))
+                param->endChangeGesture();
+        }
+        gestureActive = false;
+        dragKnob = -1;
+    }
+}
+
+void BlackholeAudioProcessorEditor::mouseDoubleClick(const juce::MouseEvent& e)
+{
+    const auto r = toRef(e, ox, oy, scale);
+    for (int i = 0; i < 7; ++i) {
+        if (knobs[i].toggle) continue;
+        const int cx = kKnobCx[i];
+        if (r.x >= cx - 55.0f && r.x <= cx + 55.0f && r.y >= 545.0f && r.y <= 685.0f) {
+            if (auto* param = proc.apvts.getParameter(knobs[i].id)) {
+                param->beginChangeGesture();
+                param->setValueNotifyingHost(
+                    param->convertTo0to1(static_cast<float>(knobs[i].defaultRaw)));
+                param->endChangeGesture();
+            }
+            repaint();
+            return;
+        }
+    }
+}
+
+void BlackholeAudioProcessorEditor::mouseWheelMove(const juce::MouseEvent& e,
+                                                   const juce::MouseWheelDetails& wheel)
+{
+    const auto r = toRef(e, ox, oy, scale);
+    for (int i = 0; i < 7; ++i) {
+        if (knobs[i].toggle) continue;
+        const int cx = kKnobCx[i];
+        if (r.x >= cx - 55.0f && r.x <= cx + 55.0f && r.y >= 545.0f && r.y <= 685.0f) {
+            auto& k = knobs[i];
+            const float range = static_cast<float>(k.maxV - k.minV);
+            const double step = range / 100.0 * (wheel.deltaY > 0 ? 1.0 : -1.0) *
+                (juce::ModifierKeys::currentModifiers.isShiftDown() ? 0.2 : 1.0);
+            if (auto* param = proc.apvts.getParameter(k.id)) {
+                param->beginChangeGesture();
+                param->setValueNotifyingHost(param->convertTo0to1(
+                    static_cast<float>(juce::jlimit(k.minV, k.maxV,
+                                                     k.slider.getValue() + step))));
+                param->endChangeGesture();
+            }
+            repaint();
+            return;
+        }
+    }
+}
+
+// ======================== preset menu ========================
+void BlackholeAudioProcessorEditor::loadPreset(int idx)
+{
+    proc.loadFactoryPreset(idx);
+    // refresh all value readouts
+    for (int i = 0; i < 7; ++i) refreshKnob(i);
+}
+
+void BlackholeAudioProcessorEditor::showPresetMenu()
+{
+    juce::Component::SafePointer<BlackholeAudioProcessorEditor> safeThis(this);
     juce::PopupMenu menu;
     for (int c = 0; c < static_cast<int>(BH::PresetCategory::Count); ++c) {
         auto cat = static_cast<BH::PresetCategory>(c);
@@ -234,10 +409,7 @@ void PresetBar::showMenu()
             const int idx = start + i;
             sub.addItem(juce::String(BH::factoryPresets()[static_cast<size_t>(idx)].name),
                         [safeThis, idx] {
-                            if (safeThis != nullptr) {
-                                safeThis->proc.loadFactoryPreset(idx);
-                                safeThis->repaint();
-                            }
+                            if (safeThis != nullptr) safeThis->loadPreset(idx);
                         });
         }
         menu.addSubMenu(BH::categoryName(cat), sub);
@@ -246,227 +418,44 @@ void PresetBar::showMenu()
     menu.addItem("Save User Preset...", [safeThis] {
         if (safeThis == nullptr) return;
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                       .getChildFile("D.A Production")
-                       .getChildFile("BLACKHOLE")
+                       .getChildFile("D.A Production").getChildFile("BLACKHOLE")
                        .getChildFile("Presets");
         if (dir.createDirectory().failed()) return;
         safeThis->fileChooser = std::make_unique<juce::FileChooser>(
             "Save preset", dir.getChildFile("MyPreset.uwpreset"), "*.uwpreset");
-        safeThis->fileChooser->launchAsync(juce::FileBrowserComponent::saveMode |
-                                 juce::FileBrowserComponent::canSelectFiles |
-                                 juce::FileBrowserComponent::warnAboutOverwriting,
-                             [safeThis](const juce::FileChooser& fc) {
-                                 if (safeThis == nullptr) return;
-                                 auto f = fc.getResult();
-                                 if (f == juce::File()) return;
-                                 juce::MemoryBlock mb;
-                                 safeThis->proc.getStateInformation(mb);
-                                 if (f.replaceWithData(mb.getData(), mb.getSize())) {
-                                     safeThis->proc.setCustom(true);
-                                     safeThis->repaint();
-                                 }
-                             });
+        safeThis->fileChooser->launchAsync(
+            juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles |
+                juce::FileBrowserComponent::warnAboutOverwriting,
+            [safeThis](const juce::FileChooser& fc) {
+                if (safeThis == nullptr) return;
+                auto f = fc.getResult();
+                if (f == juce::File()) return;
+                juce::MemoryBlock mb;
+                safeThis->proc.getStateInformation(mb);
+                if (f.replaceWithData(mb.getData(), mb.getSize())) {
+                    safeThis->proc.setCustom(true);
+                    safeThis->repaint();
+                }
+            });
     });
     menu.addItem("Load User Preset...", [safeThis] {
         if (safeThis == nullptr) return;
         auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                       .getChildFile("D.A Production")
-                       .getChildFile("BLACKHOLE")
+                       .getChildFile("D.A Production").getChildFile("BLACKHOLE")
                        .getChildFile("Presets");
         safeThis->fileChooser = std::make_unique<juce::FileChooser>(
             "Load preset", dir, "*.uwpreset");
-        safeThis->fileChooser->launchAsync(juce::FileBrowserComponent::openMode |
-                                 juce::FileBrowserComponent::canSelectFiles,
-                             [safeThis](const juce::FileChooser& fc) {
-                                 if (safeThis == nullptr) return;
-                                 auto f = fc.getResult();
-                                 juce::MemoryBlock mb;
-                                 if (f.existsAsFile() && f.getSize() <= 1024 * 1024 && f.loadFileAsData(mb)) {
-                                     safeThis->proc.setStateInformation(mb.getData(), (int)mb.getSize());
-                                     safeThis->repaint();
-                                 }
-                             });
+        safeThis->fileChooser->launchAsync(
+            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [safeThis](const juce::FileChooser& fc) {
+                if (safeThis == nullptr) return;
+                auto f = fc.getResult();
+                juce::MemoryBlock mb;
+                if (f.existsAsFile() && f.getSize() <= 1024 * 1024 && f.loadFileAsData(mb)) {
+                    safeThis->proc.setStateInformation(mb.getData(), (int)mb.getSize());
+                    safeThis->repaint();
+                }
+            });
     });
-
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this));
-}
-
-void PresetBar::refresh() { repaint(); }
-
-// ======================== Visualizer ========================
-Visualizer::Visualizer(BlackholeAudioProcessor& p) : proc(p)
-{
-    startTimerHz(30);
-}
-
-void Visualizer::setLive(bool live)
-{
-    if (!live) stopTimer();
-    else startTimerHz(30);
-}
-
-void Visualizer::timerCallback()
-{
-    auto& e = proc.engine();
-    low = low + (e.getBandLow() - low) * 0.3f;
-    mid = mid + (e.getBandMid() - mid) * 0.3f;
-    high = high + (e.getBandHigh() - high) * 0.3f;
-    rms = rms + (e.getRmsIn() - rms) * 0.25f;
-    phase += 0.05f + low * 1.5f;
-    repaint();
-}
-
-void Visualizer::paint(juce::Graphics& g)
-{
-    auto r = getLocalBounds().toFloat();
-    const float cx = r.getCentreX(), cy = r.getCentreY();
-    // The static ring + bezel are part of the reference background; we draw only
-    // the animated glow / shimmer on top, clipped to the circular display.
-    const float rad = std::min(r.getWidth(), r.getHeight()) * 0.5f;
-
-    juce::Path clip;
-    clip.addEllipse(cx - rad, cy - rad, rad * 2, rad * 2);
-    g.saveState();
-    g.reduceClipRegion(clip);
-
-    const float boost = 1.0f + low * 1.2f + mid * 0.4f;
-    const float ringR = rad * 0.55f * boost;
-
-    // soft halo
-    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.10f + high * 0.7f)));
-    g.fillEllipse(cx - ringR * 1.7f, cy - ringR * 1.7f, ringR * 3.4f, ringR * 3.4f);
-
-    // glowing ring
-    juce::Path ring;
-    ring.addEllipse(cx - ringR, cy - ringR, ringR * 2, ringR * 2);
-    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.22f + high * 1.8f)));
-    g.strokePath(ring, juce::PathStrokeType(rad * 0.09f, juce::PathStrokeType::curved,
-                                            juce::PathStrokeType::rounded));
-    g.setColour(juce::Colours::white);
-    g.strokePath(ring, juce::PathStrokeType(rad * 0.032f, juce::PathStrokeType::curved,
-                                            juce::PathStrokeType::rounded));
-
-    // drifting starfield shimmer
-    g.setColour(juce::Colours::white.withAlpha(0.45f));
-    for (int i = 0; i < 36; ++i) {
-        float sx = cx + std::sin(i * 12.9898f + phase * 0.1f) * rad * 0.85f;
-        float sy = cy + std::cos(i * 78.233f + phase * 0.08f) * rad * 0.85f;
-        g.fillEllipse(sx, sy, 1.4f, 1.4f);
-    }
-
-    g.restoreState();
-}
-
-// ======================== Editor ========================
-BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProcessor& p)
-    : AudioProcessorEditor(&p), proc(p),
-      visualizer(p), presetBar(p)
-{
-    // Load the embedded reference design as the static base background.
-    refBackground = juce::ImageFileFormat::loadFrom(
-        BH::referenceJpgData, (size_t)BH::referenceJpgDataSize);
-
-    addAndMakeVisible(visualizer);
-    addAndMakeVisible(presetBar);
-
-    knobGravity = std::make_unique<BlackholeKnob>(p.apvts, "gravity", "GRAVITY", "%", 0, 100);
-    knobPitch   = std::make_unique<BlackholeKnob>(p.apvts, "pitchDive", "PITCH DIVE", "st", -12, 12);
-    knobFreeze  = std::make_unique<BlackholeKnob>(p.apvts, "freeze", "FREEZE", "%", 0, 100);
-    knobAbsorb  = std::make_unique<BlackholeKnob>(p.apvts, "absorb", "ABSORB", "%", 0, 100);
-    knobWidth   = std::make_unique<BlackholeKnob>(p.apvts, "width", "WIDTH", "%", 0, 200);
-    knobMix     = std::make_unique<BlackholeKnob>(p.apvts, "mix", "MIX", "%", 0, 100);
-    knobOutput  = std::make_unique<BlackholeKnob>(p.apvts, "output", "OUTPUT", "dB", -24, 12);
-
-    for (auto* k : {knobGravity.get(), knobPitch.get(), knobFreeze.get(), knobAbsorb.get(),
-                    knobWidth.get(), knobMix.get(), knobOutput.get()})
-        addAndMakeVisible(k);
-
-    addAndMakeVisible(powerBtn);
-    powerBtn.setClickingTogglesState(false);
-    powerBtn.setButtonText("BYPASS");
-
-    addAndMakeVisible(liveBtn);
-    liveBtn.setButtonText(proc.isAnimationLive() ? "LIVE" : "STILL");
-    liveBtn.onClick = [this] {
-        bool live = !proc.isAnimationLive();
-        proc.setAnimationLive(live);
-        liveBtn.setButtonText(live ? "LIVE" : "STILL");
-        visualizer.setLive(live);
-    };
-
-    bypassAttachment = std::make_unique<juce::ButtonParameterAttachment>(
-        *proc.apvts.getParameter("bypass"), powerBtn);
-    visualizer.setLive(proc.isAnimationLive());
-
-    setSize(1408, 768);
-    setResizable(true, true);
-    setResizeLimits(720, 540, 2400, 1800);
-}
-
-void BlackholeAudioProcessorEditor::paint(juce::Graphics& g)
-{
-    if (refBackground.isValid()) {
-        // Cover-scale the reference to fill the editor (no black bars, no distortion).
-        const float sw = (float)getWidth() / (float)kRefW;
-        const float sh = (float)getHeight() / (float)kRefH;
-        const float sc = juce::jmax(sw, sh);
-        const float dw = kRefW * sc, dh = kRefH * sc;
-        const float ox = ((float)getWidth() - dw) * 0.5f;
-        const float oy = ((float)getHeight() - dh) * 0.5f;
-        g.drawImage(refBackground,
-                    juce::Rectangle<float>(ox, oy, dw, dh));
-    } else {
-        g.setColour(juce::Colour(0xff0c0e11));
-        g.fillAll();
-    }
-}
-
-void BlackholeAudioProcessorEditor::resized()
-{
-    scale = juce::jlimit(0.7f, 1.6f, static_cast<float>(getWidth()) / 1408.0f);
-
-    // Cover-scale transform: reference (1408x768) -> editor bounds.
-    const float sw = (float)getWidth() / (float)kRefW;
-    const float sh = (float)getHeight() / (float)kRefH;
-    const float sc = juce::jmax(sw, sh);
-    const float ox = ((float)getWidth() - kRefW * sc) * 0.5f;
-    const float oy = ((float)getHeight() - kRefH * sc) * 0.5f;
-    auto map = [&](int rx, int ry) -> juce::Point<int> {
-        return { (int)(ox + rx * sc), (int)(oy + ry * sc) };
-    };
-    auto mapW = [&](int rw) -> int { return (int)(rw * sc); };
-
-    // Display visualizer (bezel area).
-    {
-        auto p = map(kDispCx - kDispR, kDispCy - kDispR);
-        visualizer.setBounds(p.x, p.y, mapW(kDispR * 2), mapW(kDispR * 2));
-    }
-
-    // Preset bar.
-    presetBar.setBounds(map(kPresetX, kPresetY).x, map(kPresetY, kPresetY).y,
-                        mapW(kPresetW), mapW(kPresetH));
-
-    // Power + LIVE buttons (top-right area, near the reference power button).
-    {
-        auto pp = map(kPowerCx - 26, kPowerCy - 22);
-        powerBtn.setBounds(pp.x, pp.y, mapW(52), mapW(44));
-    }
-    {
-        auto lp = map(1240, 477 - 22);
-        liveBtn.setBounds(lp.x, lp.y, mapW(52), mapW(44));
-    }
-
-    // Knob columns. Each column covers value band -> LED band.
-    const int colW = mapW(140);
-    const int colH = mapW(kKnobLEDBand - kKnobColTop + 25);
-    const int colTop = map(0, kKnobColTop).y;
-    BlackholeKnob* knobs[7] = {knobGravity.get(), knobPitch.get(), knobFreeze.get(),
-                               knobAbsorb.get(), knobWidth.get(), knobMix.get(),
-                               knobOutput.get()};
-    for (int i = 0; i < 7; ++i) {
-        auto p = map(kKnobCx[i] - 70, kKnobColTop);
-        knobs[i]->setBounds(p.x, p.y, colW, colH);
-        knobs[i]->resized();
-    }
-    presetBar.resized();
 }

@@ -1,75 +1,26 @@
 // BLACKHOLE — PluginEditor.h
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <array>
 #include "PluginProcessor.h"
 
-// ---- Rotary knob: draws dynamic pointer/arc/value/LED on top of the
-//      reference background (the knob body is part of the reference image). ----
-class BlackholeKnob : public juce::Component {
-public:
-    BlackholeKnob(juce::AudioProcessorValueTreeState& st, const juce::String& paramId,
-                  const juce::String& labelText, const juce::String& unit, double lo, double hi);
-    ~BlackholeKnob() override = default;
-
-    void paint(juce::Graphics& g) override;
-    void resized() override;
-    void mouseDown(const juce::MouseEvent& e) override;
-    void mouseDrag(const juce::MouseEvent& e) override;
-    void mouseDoubleClick(const juce::MouseEvent& e) override;
-    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
-
-private:
-    void setValueFromDelta(float dy);
-    void refreshDisplay();
-
-    juce::AudioProcessorValueTreeState& apvts;
-    juce::Slider slider; // hidden, for attachment + automation gestures
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
-    juce::String paramId, label, unitStr;
-    double minV, maxV;
-    float dragStartNorm = 0.0f, dragStartY = 0.0f;
+namespace BH {
+// One control: a rotary knob (6 of them) or a toggle (FREEZE).
+// The Slider is hidden and only exists to drive the APVTS attachment;
+// all drawing and hit-testing is done by the editor so everything aligns
+// to the single uniform scale of the reference design.
+struct BHKnob {
+    juce::Slider slider;
+    juce::String id, label, unit;   // unit: "Hz", "%", "OFF", "" (plain), "dB"
+    double minV = 0.0, maxV = 100.0;
+    double defaultRaw = 0.0;
+    bool toggle = false;            // FREEZE is a toggle switch
     juce::String valueText;
-    bool isDefault = true;
-    bool gestureActive = false;
-    float scale = 1.0f; // UI scale factor (editor width / 1408)
-    void mouseUp(const juce::MouseEvent& e) override;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BlackholeKnob)
 };
+}
 
-// ---- Preset bar: draws the dynamic preset name on top of the reference bar. ----
-class PresetBar : public juce::Component {
-public:
-    explicit PresetBar(BlackholeAudioProcessor& p);
-    void paint(juce::Graphics& g) override;
-    void resized() override;
-    void mouseUp(const juce::MouseEvent& e) override;
-    void refresh();
-private:
-    void showMenu();
-    std::unique_ptr<juce::FileChooser> fileChooser;
-    BlackholeAudioProcessor& proc;
-    juce::Rectangle<int> nameArea, prevArea, nextArea;
-    float scale = 1.0f;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetBar)
-};
-
-// ---- Audio-reactive black hole visualizer: draws the animated ring glow
-//      on top of the static ring in the reference background. ----
-class Visualizer : public juce::Component, private juce::Timer {
-public:
-    explicit Visualizer(BlackholeAudioProcessor& p);
-    ~Visualizer() override = default;
-    void paint(juce::Graphics& g) override;
-    void setLive(bool live);
-private:
-    void timerCallback() override;
-    BlackholeAudioProcessor& proc;
-    float low = 0, mid = 0, high = 0, rms = 0;
-    float phase = 0.0f;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Visualizer)
-};
-
-class BlackholeAudioProcessorEditor : public juce::AudioProcessorEditor {
+class BlackholeAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                      private juce::Timer {
 public:
     explicit BlackholeAudioProcessorEditor(BlackholeAudioProcessor&);
     ~BlackholeAudioProcessorEditor() override = default;
@@ -77,20 +28,45 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
 private:
+    void timerCallback() override;
+    void refreshKnob(int i);
+    void formatValue(BH::BHKnob& k, double v);
+    juce::Rectangle<float> rect(int rx, int ry, int rw, int rh) const;
+    juce::Point<float> mapPt(int rx, int ry) const;
+    // reference-space -> editor-space scale/offset
+    float scale = 1.0f, ox = 0.0f, oy = 0.0f;
+
+    void showPresetMenu();
+    void loadPreset(int idx);
+
     BlackholeAudioProcessor& proc;
+    juce::Image refBackground;   // reference design, with static text erased
 
-    juce::Image refBackground; // reference design rendered as the static base
-    Visualizer visualizer;
-    PresetBar presetBar;
-    std::unique_ptr<BlackholeKnob> knobGravity, knobPitch, knobFreeze,
-        knobAbsorb, knobWidth, knobMix, knobOutput;
+    // 7 controls: gravity, pitchDive, freeze(toggle), absorb, width, mix, output
+    std::array<BH::BHKnob, 7> knobs;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 7>
+        attachments;
 
-    juce::TextButton powerBtn {"BYPASS"};
-    juce::TextButton liveBtn {"LIVE"};
+    // visualizer animation state
+    float low = 0.0f, mid = 0.0f, high = 0.0f, rms = 0.0f, phase = 0.0f;
+    bool live = true;
 
-    std::unique_ptr<juce::ButtonParameterAttachment> bypassAttachment;
-    float scale = 1.0f;
+    // preset-bar hit areas (reference coordinates)
+    juce::Rectangle<float> nameArea, prevArea, nextArea;
+
+    // drag / gesture state
+    int dragKnob = -1;
+    float dragStartNorm = 0.0f, dragStartY = 0.0f;
+    bool gestureActive = false;
+
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BlackholeAudioProcessorEditor)
 };

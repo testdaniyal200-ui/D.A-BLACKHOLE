@@ -24,13 +24,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlackholeAudioProcessor::cre
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"gravity", 1}, "Gravity",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 40.0f,
-        juce::AudioParameterFloatAttributes().withLabel("%")));
+        juce::NormalisableRange<float>(0.0f, 10.0f, 0.01f), 4.2f,
+        juce::AudioParameterFloatAttributes().withLabel("Hz")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"pitchDive", 1}, "Pitch Dive",
-        juce::NormalisableRange<float>(-12.0f, 12.0f, 0.01f), 0.0f,
-        juce::AudioParameterFloatAttributes().withLabel("st")));
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 60.0f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"freeze", 1}, "Freeze",
@@ -39,22 +39,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlackholeAudioProcessor::cre
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"absorb", 1}, "Absorb",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f,
-        juce::AudioParameterFloatAttributes().withLabel("%")));
+        juce::NormalisableRange<float>(0.0f, 10.0f, 0.01f), 8.5f,
+        juce::AudioParameterFloatAttributes().withLabel("")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"width", 1}, "Width",
-        juce::NormalisableRange<float>(0.0f, 200.0f, 0.1f), 100.0f,
+        juce::NormalisableRange<float>(0.0f, 200.0f, 0.1f), 95.0f,
         juce::AudioParameterFloatAttributes().withLabel("%")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"mix", 1}, "Mix",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 50.0f,
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 45.0f,
         juce::AudioParameterFloatAttributes().withLabel("%")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"output", 1}, "Output",
-        juce::NormalisableRange<float>(-24.0f, 12.0f, 0.1f), 0.0f,
+        juce::NormalisableRange<float>(-24.0f, 12.0f, 0.01f), 2.1f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
 
     layout.add(std::make_unique<juce::AudioParameterBool>(
@@ -83,10 +83,10 @@ bool BlackholeAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts)
 void BlackholeAudioProcessor::pushParamsToEngine()
 {
     BH::Params p;
-    p.gravity   = pGravity->load() / 100.0f;
-    p.pitchDive = pPitchDive->load();
+    p.gravity   = pGravity->load() / 10.0f;
+    p.pitchDive = (pPitchDive->load() - 50.0f) / 50.0f * 12.0f;
     p.freeze    = pFreeze->load() / 100.0f;
-    p.absorb    = pAbsorb->load() / 100.0f;
+    p.absorb    = pAbsorb->load() / 10.0f;
     p.width     = pWidth->load() / 100.0f;
     p.mix       = pMix->load() / 100.0f;
     p.outputDb  = pOutput->load();
@@ -142,13 +142,13 @@ int BlackholeAudioProcessor::loadFactoryPreset(int index)
     if (index < 0 || index >= BH::kNumPresets) return currentPreset;
     const auto& pr = BH::factoryPresets()[static_cast<size_t>(index)];
 
-    apvts.getParameter("gravity")->setValueNotifyingHost(pr.p.gravity);
+    apvts.getParameter("gravity")->setValueNotifyingHost(pr.p.gravity * 10.0f);
     apvts.getParameter("pitchDive")->setValueNotifyingHost(
-        (pr.p.pitchDive + 12.0f) / 24.0f);
-    apvts.getParameter("freeze")->setValueNotifyingHost(pr.p.freeze);
-    apvts.getParameter("absorb")->setValueNotifyingHost(pr.p.absorb);
+        pr.p.pitchDive / 12.0f * 50.0f + 50.0f);
+    apvts.getParameter("freeze")->setValueNotifyingHost(pr.p.freeze * 100.0f);
+    apvts.getParameter("absorb")->setValueNotifyingHost(pr.p.absorb * 10.0f);
     apvts.getParameter("width")->setValueNotifyingHost(pr.p.width / 2.0f);
-    apvts.getParameter("mix")->setValueNotifyingHost(pr.p.mix);
+    apvts.getParameter("mix")->setValueNotifyingHost(pr.p.mix * 100.0f);
     apvts.getParameter("output")->setValueNotifyingHost((pr.p.outputDb + 24.0f) / 36.0f);
 
     currentPreset = index;
@@ -169,10 +169,10 @@ bool BlackholeAudioProcessor::matchesFactory(int index) const
 {
     if (index < 0 || index >= BH::kNumPresets) return false;
     BH::Params cur;
-    cur.gravity = pGravity->load() / 100.0f;
-    cur.pitchDive = pPitchDive->load();
+    cur.gravity = pGravity->load() / 10.0f;
+    cur.pitchDive = (pPitchDive->load() - 50.0f) / 50.0f * 12.0f;
     cur.freeze = pFreeze->load() / 100.0f;
-    cur.absorb = pAbsorb->load() / 100.0f;
+    cur.absorb = pAbsorb->load() / 10.0f;
     cur.width = pWidth->load() / 100.0f;
     cur.mix = pMix->load() / 100.0f;
     cur.outputDb = pOutput->load();

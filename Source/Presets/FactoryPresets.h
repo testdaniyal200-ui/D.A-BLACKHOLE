@@ -26,7 +26,7 @@ inline Params mk(float grav, float pitch, float frz, float abs_, float wid, floa
 inline const std::array<Preset, kNumPresets>& factoryPresets() {
     static const std::array<Preset, kNumPresets> presets = {{
         // ---- Essentials (0-9) ----
-        {"Default Depth",      mk(0.40f,  0.0f, 0.00f, 0.50f, 1.00f, 0.50f,  0.0f)},
+        {"DEFAULT",            mk(0.42f,  2.4f, 0.00f, 0.85f, 0.95f, 0.45f,  2.1f)},
         {"First Sink",         mk(0.25f, -1.0f, 0.00f, 0.35f, 1.00f, 0.35f,  0.0f)},
         {"Soft Gravity",       mk(0.30f,  0.0f, 0.00f, 0.40f, 1.10f, 0.40f, -1.0f)},
         {"Deep Space",         mk(0.65f, -2.0f, 0.00f, 0.65f, 1.20f, 0.55f, -2.0f)},
