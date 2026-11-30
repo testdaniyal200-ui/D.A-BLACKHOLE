@@ -275,6 +275,59 @@ int main() {
         CHECK(ok, "NaN and Inf input do not poison processing");
     }
 
+    // Stereo channels must stay independent: L input must not leak into R output.
+    {
+        auto e = makeEngine();
+        Params p; p.gravity = 1.0f; p.absorb = 1.0f; p.mix = 1.0f;
+        e->setParams(p);
+        std::vector<float> l(512, 0.0f), r(512, 0.0f), outL(512), outR(512);
+        // feed a strong signal only on L
+        for (int k = 0; k < 200; ++k) {
+            std::fill(l.begin(), l.end(), 0.5f);
+            std::fill(r.begin(), r.end(), 0.0f);
+            e->process(outL.data(), outR.data(), l.data(), r.data(), 512);
+        }
+        float leak = 0.0f;
+        for (float v : outR) leak += std::abs(v);
+        CHECK(leak < 512.0f * 0.02f, "L signal does not leak into R (no shared delay state)");
+    }
+
+    // Freeze must sustain: after input stops, energy should persist, not vanish.
+    {
+        auto e = makeEngine();
+        Params p; p.freeze = 1.0f; p.mix = 1.0f; p.gravity = 0.0f; p.absorb = 0.0f;
+        e->setParams(p);
+        std::vector<float> in(512, 0.3f), l(512), r(512);
+        for (int k = 0; k < 300; ++k)
+            e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        // stop the input
+        std::vector<float> silence(512, 0.0f);
+        float energyDuring = 0.0f, energyAfter = 0.0f;
+        for (int k = 0; k < 5; ++k) {
+            e->process(l.data(), r.data(), silence.data(), silence.data(), 512);
+            for (int i = 0; i < 512; ++i) energyDuring += std::abs(l[i]) + std::abs(r[i]);
+        }
+        for (int k = 0; k < 40; ++k) {
+            e->process(l.data(), r.data(), silence.data(), silence.data(), 512);
+            for (int i = 0; i < 512; ++i) energyAfter += std::abs(l[i]) + std::abs(r[i]);
+        }
+        CHECK(energyAfter > 0.0f, "freeze sustains energy after input stops");
+        CHECK(energyAfter < energyDuring * 40.0f + 1.0f, "freeze tail decays, not infinite");
+    }
+
+    // Pitch at 0 semitones should be a near-pass-through (no big delay/artifact).
+    {
+        auto e = makeEngine();
+        Params p; p.pitchDive = 0.0f; p.mix = 1.0f; p.gravity = 0.0f; p.absorb = 0.0f;
+        e->setParams(p);
+        std::vector<float> in(512), l(512), r(512);
+        for (int i = 0; i < 512; ++i) in[i] = 0.2f * std::sin(0.05f * i);
+        e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        float err = 0.0f;
+        for (int i = 64; i < 512; ++i) err += std::abs(l[i] - in[i]);
+        CHECK(err < 512.0f * 0.05f, "pitch 0 semitones is near pass-through");
+    }
+
     std::printf("\nDSP checks: %d passed, %d failed (total %d)\n",
                 passed, failed, passed + failed);
     return failed == 0 ? 0 : 1;

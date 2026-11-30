@@ -77,7 +77,7 @@ void BlackholeKnob::paint(juce::Graphics& g)
     const float norm = (float)((slider.getValue() - minV) / (maxV - minV));
     const float ang = juce::degreesToRadians(-135.0f + 270.0f * norm);
     juce::Path arc;
-    arc.addCentredArc(cx, cy, rad * 1.08f, rad * 1.08f, 0,
+    arc.addCentredArc(cx, cy, rad * 1.08f, rad * 1.08f,
                       juce::degreesToRadians(-135.0f), ang, true);
     g.setColour(juce::Colour(0xffe8edf3).withAlpha(0.9f));
     g.strokePath(arc, juce::PathStrokeType(2.2f));
@@ -389,7 +389,7 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
         addAndMakeVisible(k);
 
     addAndMakeVisible(powerBtn);
-    powerBtn.setClickingTogglesState(true);
+    powerBtn.setClickingTogglesState(false);
     powerBtn.setButtonText("BYPASS");
 
     addAndMakeVisible(liveBtn);
