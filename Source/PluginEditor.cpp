@@ -1,5 +1,33 @@
 // BLACKHOLE — PluginEditor.cpp
+// The editor renders the reference design (Reference.jpg) as the static base,
+// then overlays the dynamic elements (rotating knob pointers, value readouts,
+// LED states, preset name, animated ring glow) on top.
 #include "PluginEditor.h"
+
+#include "BinaryData.h"
+
+namespace {
+// Reference design geometry (1408 x 768), from Assets/Layout/layout_manifest.json.
+constexpr int    kRefW = 1408;
+constexpr int    kRefH = 768;
+
+// Knob columns (centre x) and the vertical bands of the control column.
+constexpr int    kKnobCx[7]      = {165, 345, 525, 705, 885, 1065, 1245};
+constexpr int    kKnobColTop     = 505;   // value readout band
+constexpr int    kKnobBodyTop    = 555;   // knob body band
+constexpr int    kKnobBodyH      = 130;
+constexpr int    kKnobLEDBand    = 690;   // LED row
+constexpr int    kKnobNameBand   = 715;   // name label (in reference)
+
+// Display bezel (ring) centre + radius.
+constexpr int    kDispCx = 700, kDispCy = 260, kDispR = 165;
+
+// Preset bar bounds.
+constexpr int    kPresetX = 535, kPresetY = 455, kPresetW = 330, kPresetH = 42;
+
+// Power button centre.
+constexpr int    kPowerCx = 1322, kPowerCy = 477;
+}
 
 // ======================== Knob ========================
 BlackholeKnob::BlackholeKnob(juce::AudioProcessorValueTreeState& st,
@@ -21,8 +49,7 @@ BlackholeKnob::BlackholeKnob(juce::AudioProcessorValueTreeState& st,
 
 void BlackholeKnob::resized()
 {
-    // Derive a local scale from the knob's own height so internal bands stay proportional.
-    scale = juce::jlimit(0.6f, 1.6f, static_cast<float>(getHeight()) / 200.0f);
+    scale = juce::jlimit(0.6f, 1.6f, static_cast<float>(getWidth()) / 140.0f);
 }
 
 void BlackholeKnob::refreshDisplay()
@@ -30,19 +57,18 @@ void BlackholeKnob::refreshDisplay()
     const double v = slider.getValue();
     if (unitStr == "%")
         valueText = juce::String(static_cast<int>(std::round(v))) + " %";
-    else if (unitStr == "dB") {
-        // Emit an explicit sign so +dB is shown, not just "2.1 dB".
+    else if (unitStr == "dB")
         valueText = (v >= 0.0 ? "+" : "") + juce::String(v, 1) + " dB";
-    } else if (unitStr == "st") {
-        if (std::abs(v) < 0.005) valueText = "0 st";
-        else valueText = juce::String(v, 1) + " st";
-    } else
+    else if (unitStr == "st")
+        valueText = (std::abs(v) < 0.005 ? "0 st" : juce::String(v, 1) + " st");
+    else
         valueText = juce::String(v, 2);
 
-    const double def = slider.getProperties().contains("default")
-                           ? (double)slider.getProperties()["default"]
-                           : (paramId == "gravity" ? 40.0 : paramId == "absorb" ? 50.0
-                             : paramId == "mix" ? 50.0 : paramId == "width" ? 100.0 : 0.0);
+    double def = minV < 0 ? 0.0 : minV;
+    if (paramId == "gravity") def = 40.0;
+    else if (paramId == "absorb") def = 50.0;
+    else if (paramId == "mix") def = 50.0;
+    else if (paramId == "width") def = 100.0;
     isDefault = std::abs(v - def) < 0.001;
     repaint();
 }
@@ -50,79 +76,51 @@ void BlackholeKnob::refreshDisplay()
 void BlackholeKnob::paint(juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
-    const float labelH = 18.0f * scale;
-    const float ledH = 10.0f * scale;
-    const float valueH = 20.0f * scale;
-    auto labelR = r.removeFromBottom(labelH);
-    auto ledR = r.removeFromBottom(ledH);
-    auto valueR = r.removeFromTop(valueH);
-    auto knobR = r.reduced(4.0f * scale);
+    const float s = scale;
 
-    // value
+    // The knob body circle is part of the reference background; we draw only the
+    // dynamic overlay: value readout, illuminated arc, pointer, LED.
+    // Knob centre: the body band starts at kKnobBodyTop within the column.
+    const float bodyTop = (float)(kKnobBodyTop - kKnobColTop) * s;
+    const float cx = r.getWidth() * 0.5f;
+    const float cy = bodyTop + (kKnobBodyH * 0.5f) * s;
+    const float rad = (kKnobBodyH * 0.42f) * s;
+
+    // value readout (above the knob)
     g.setColour(juce::Colours::whitesmoke);
-    g.setFont(juce::Font(juce::FontOptions(14.0f * scale)));
-    g.drawText(valueText, valueR, juce::Justification::centred);
-
-    // knob body
-    const float cx = knobR.getCentreX(), cy = knobR.getCentreY();
-    const float rad = std::min(knobR.getWidth(), knobR.getHeight()) * 0.42f;
-
-    g.setColour(juce::Colour(0xff1a1d21));
-    g.fillEllipse(cx - rad, cy - rad, rad * 2, rad * 2);
-    g.setColour(juce::Colour(0xff3a3f46));
-    g.drawEllipse(cx - rad, cy - rad, rad * 2, rad * 2, 1.4f * scale);
-
-    // tick marks (brighter) + 0/10 scale numbers
-    g.setColour(juce::Colour(0xff8a9098));
-    for (int i = 0; i <= 10; ++i) {
-        const float a = juce::degreesToRadians(-135.0f + 27.0f * i);
-        const float x0 = cx + std::sin(a) * rad * 1.12f;
-        const float y0 = cy - std::cos(a) * rad * 1.12f;
-        const float x1 = cx + std::sin(a) * rad * 1.22f;
-        const float y1 = cy - std::cos(a) * rad * 1.22f;
-        g.drawLine(x0, y0, x1, y1, 1.4f * scale);
-    }
-    g.setColour(juce::Colour(0xff6a7078));
-    g.setFont(juce::Font(juce::FontOptions(9.0f * scale)));
-    g.drawText("0", juce::Rectangle<float>(cx - 14.0f * scale, cy + rad * 1.28f,
-                                            28.0f * scale, 12.0f * scale),
-               juce::Justification::centred);
-    g.drawText("10", juce::Rectangle<float>(cx - 14.0f * scale, cy - rad * 1.62f,
-                                             28.0f * scale, 12.0f * scale),
+    g.setFont(juce::Font(juce::FontOptions(15.0f * s)));
+    g.drawText(valueText,
+               juce::Rectangle<float>(cx - 45.0f * s, r.getY(), 90.0f * s, 20.0f * s),
                juce::Justification::centred);
 
-    // parameter arc
+    // illuminated parameter arc (-135deg .. current angle)
     const float norm = (float)((slider.getValue() - minV) / (maxV - minV));
     const float ang = juce::degreesToRadians(-135.0f + 270.0f * norm);
     juce::Path arc;
-    arc.addCentredArc(cx, cy, rad * 1.08f, rad * 1.08f,
+    arc.addCentredArc(cx, cy, rad * 1.06f, rad * 1.06f,
                       juce::degreesToRadians(-135.0f), ang, true);
-    g.setColour(juce::Colour(0xffe8edf3).withAlpha(0.9f));
-    g.strokePath(arc, juce::PathStrokeType(2.2f * scale));
+    g.setColour(juce::Colour(0xffdfeaf5).withAlpha(0.92f));
+    g.strokePath(arc, juce::PathStrokeType(2.6f * s));
 
     // pointer
     g.setColour(juce::Colours::white);
-    const float px = cx + std::sin(ang) * rad * 0.85f;
-    const float py = cy - std::cos(ang) * rad * 0.85f;
-    g.drawLine(cx, cy, px, py, 2.4f * scale);
-    g.fillEllipse(cx - 3 * scale, cy - 3 * scale, 6 * scale, 6 * scale);
+    const float px = cx + std::sin(ang) * rad * 0.82f;
+    const float py = cy - std::cos(ang) * rad * 0.82f;
+    g.drawLine(cx, cy, px, py, 2.6f * s);
+    g.fillEllipse(cx - 3.0f * s, cy - 3.0f * s, 6.0f * s, 6.0f * s);
 
-    // LED (lit when != default)
-    const float lx = ledR.getCentreX(), ly = ledR.getCentreY();
+    // LED (lit when parameter != default)
+    const float ledY = (float)(kKnobLEDBand - kKnobColTop) * s;
+    const float lx = cx, ly = ledY;
     if (isDefault) {
         g.setColour(juce::Colour(0xff3a3f46));
-        g.fillEllipse(lx - 4, ly - 4, 8, 8);
+        g.fillEllipse(lx - 4.0f * s, ly - 4.0f * s, 8.0f * s, 8.0f * s);
     } else {
+        g.setColour(juce::Colours::white.withAlpha(0.30f));
+        g.fillEllipse(lx - 8.0f * s, ly - 8.0f * s, 16.0f * s, 16.0f * s);
         g.setColour(juce::Colour(0xffdfeaf5));
-        g.fillEllipse(lx - 4, ly - 4, 8, 8);
-        g.setColour(juce::Colours::white.withAlpha(0.35f));
-        g.fillEllipse(lx - 7, ly - 7, 14, 14);
+        g.fillEllipse(lx - 4.0f * s, ly - 4.0f * s, 8.0f * s, 8.0f * s);
     }
-
-    // label
-    g.setColour(juce::Colour(0xffe8edf3));
-    g.setFont(juce::Font(juce::FontOptions(13.0f * scale, juce::Font::bold)));
-    g.drawText(label, labelR, juce::Justification::centred);
 }
 
 void BlackholeKnob::setValueFromDelta(float dy)
@@ -159,12 +157,11 @@ void BlackholeKnob::mouseDrag(const juce::MouseEvent& e)
 
 void BlackholeKnob::mouseDoubleClick(const juce::MouseEvent&)
 {
-    double def = 0.0;
+    double def = minV < 0 ? 0.0 : minV;
     if (paramId == "gravity") def = 40.0;
     else if (paramId == "absorb") def = 50.0;
     else if (paramId == "mix") def = 50.0;
     else if (paramId == "width") def = 100.0;
-    else def = minV < 0 ? 0.0 : minV;
     if (auto* param = apvts.getParameter(paramId)) {
         param->beginChangeGesture();
         param->setValueNotifyingHost(param->convertTo0to1((float)def));
@@ -193,8 +190,7 @@ PresetBar::PresetBar(BlackholeAudioProcessor& p) : proc(p)
 
 void PresetBar::resized()
 {
-    scale = juce::jlimit(0.7f, 1.5f, static_cast<float>(getHeight()) / 40.0f);
-    // Layout the hit areas in resized() (not paint) so centred text stays centred.
+    scale = juce::jlimit(0.7f, 1.5f, static_cast<float>(getHeight()) / 42.0f);
     auto lb = getLocalBounds();
     const int arrowW = static_cast<int>(40.0f * scale);
     nextArea = lb.removeFromRight(arrowW).reduced(2);
@@ -204,20 +200,12 @@ void PresetBar::resized()
 
 void PresetBar::paint(juce::Graphics& g)
 {
-    auto r = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xff14171b));
-    g.fillRoundedRectangle(r, 8.0f * scale);
-    g.setColour(juce::Colour(0xff3a3f46));
-    g.drawRoundedRectangle(r, 8.0f * scale, 1.0f);
-
+    // The bar background + arrows are part of the reference; we draw only the
+    // dynamic preset name centred in the bar.
     g.setColour(juce::Colours::whitesmoke);
-    g.setFont(juce::Font(juce::FontOptions(15.0f * scale)));
+    g.setFont(juce::Font(juce::FontOptions(16.0f * scale)));
     juce::String txt = "PRESET: " + proc.currentPresetName();
     g.drawText(txt, nameArea, juce::Justification::centred);
-
-    g.setFont(juce::Font(juce::FontOptions(18.0f * scale)));
-    g.drawText("<", prevArea, juce::Justification::centred);
-    g.drawText(">", nextArea, juce::Justification::centred);
 }
 
 void PresetBar::mouseUp(const juce::MouseEvent& e)
@@ -333,60 +321,41 @@ void Visualizer::paint(juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     const float cx = r.getCentreX(), cy = r.getCentreY();
-    const float rad = std::min(r.getWidth(), r.getHeight()) * 0.42f;
+    // The static ring + bezel are part of the reference background; we draw only
+    // the animated glow / shimmer on top, clipped to the circular display.
+    const float rad = std::min(r.getWidth(), r.getHeight()) * 0.5f;
 
-    // circular clip
     juce::Path clip;
     clip.addEllipse(cx - rad, cy - rad, rad * 2, rad * 2);
     g.saveState();
     g.reduceClipRegion(clip);
 
-    // soft radial background (light centre falling to corners)
-    juce::ColourGradient bg(juce::Colour(0xff1a2028), juce::Point<float>(cx, cy - rad),
-                            juce::Colour(0xff050608), juce::Point<float>(cx, cy + rad), false);
-    g.setGradientFill(bg);
-    g.fillEllipse(cx - rad, cy - rad, rad * 2, rad * 2);
-
-    // stars
-    g.setColour(juce::Colours::white.withAlpha(0.5f));
-    for (int i = 0; i < 40; ++i) {
-        float sx = cx + std::sin(i * 12.9898f + phase * 0.1f) * rad * 0.9f;
-        float sy = cy + std::cos(i * 78.233f) * rad * 0.9f;
-        g.fillEllipse(sx, sy, 1.5f, 1.5f);
-    }
-
-    // accretion ring — circular glowing ring with soft halo (no flattened ellipse, no streak)
     const float boost = 1.0f + low * 1.2f + mid * 0.4f;
     const float ringR = rad * 0.55f * boost;
 
-    // soft halo (wide falloff)
-    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.12f + high * 0.8f)));
-    g.fillEllipse(cx - ringR * 1.6f, cy - ringR * 1.6f, ringR * 3.2f, ringR * 3.2f);
+    // soft halo
+    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.10f + high * 0.7f)));
+    g.fillEllipse(cx - ringR * 1.7f, cy - ringR * 1.7f, ringR * 3.4f, ringR * 3.4f);
 
-    // glowing ring (circular, via Path::addEllipse which exists in JUCE 8)
+    // glowing ring
     juce::Path ring;
     ring.addEllipse(cx - ringR, cy - ringR, ringR * 2, ringR * 2);
-    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.25f + high * 2.0f)));
-    g.strokePath(ring,
-                 juce::PathStrokeType(rad * 0.10f, juce::PathStrokeType::curved,
-                                      juce::PathStrokeType::rounded));
+    g.setColour(juce::Colours::white.withAlpha(juce::jlimit(0.0f, 1.0f, 0.22f + high * 1.8f)));
+    g.strokePath(ring, juce::PathStrokeType(rad * 0.09f, juce::PathStrokeType::curved,
+                                            juce::PathStrokeType::rounded));
     g.setColour(juce::Colours::white);
-    g.strokePath(ring,
-                 juce::PathStrokeType(rad * 0.035f, juce::PathStrokeType::curved,
-                                      juce::PathStrokeType::rounded));
+    g.strokePath(ring, juce::PathStrokeType(rad * 0.032f, juce::PathStrokeType::curved,
+                                            juce::PathStrokeType::rounded));
 
-    // black hole core
-    const float coreR = rad * 0.30f * (1.0f + low * 0.15f);
-    g.setColour(juce::Colours::black);
-    g.fillEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2);
-    g.setColour(juce::Colour(0xff22262b));
-    g.drawEllipse(cx - coreR, cy - coreR, coreR * 2, coreR * 2, 1.2f);
+    // drifting starfield shimmer
+    g.setColour(juce::Colours::white.withAlpha(0.45f));
+    for (int i = 0; i < 36; ++i) {
+        float sx = cx + std::sin(i * 12.9898f + phase * 0.1f) * rad * 0.85f;
+        float sy = cy + std::cos(i * 78.233f + phase * 0.08f) * rad * 0.85f;
+        g.fillEllipse(sx, sy, 1.4f, 1.4f);
+    }
 
     g.restoreState();
-
-    // bezel
-    g.setColour(juce::Colour(0xff2a2e33));
-    g.drawEllipse(cx - rad, cy - rad, rad * 2, rad * 2, 2.0f);
 }
 
 // ======================== Editor ========================
@@ -394,6 +363,11 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
     : AudioProcessorEditor(&p), proc(p),
       visualizer(p), presetBar(p)
 {
+    // Load the embedded reference design as the static base background.
+    if (BinaryData::Reference__jpg != nullptr && BinaryData::Reference__jpgSize > 0)
+        refBackground = juce::ImageFileFormat::loadFrom(
+            BinaryData::Reference__jpg, (size_t)BinaryData::Reference__jpgSize);
+
     addAndMakeVisible(visualizer);
     addAndMakeVisible(presetBar);
 
@@ -427,93 +401,74 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
     visualizer.setLive(proc.isAnimationLive());
 
     setSize(1408, 768);
-    // Allow the editor to grow with the host; the proportional layout + full-bounds
-    // chassis keep the content filling the frame at any size (no black bars).
     setResizable(true, true);
     setResizeLimits(720, 540, 2400, 1800);
 }
 
 void BlackholeAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    // chassis fills the entire editor bounds (no foreign black area)
-    g.setColour(juce::Colour(0xff0c0e11));
-    g.fillAll();
-    auto body = getLocalBounds().reduced(6).toFloat();
-    g.setColour(juce::Colour(0xff14171b));
-    g.fillRoundedRectangle(body, 14.0f * scale);
-    g.setColour(juce::Colour(0xff2a2e33));
-    g.drawRoundedRectangle(body, 14.0f * scale, 1.5f);
-
-    // corner screws — visible with rim highlight
-    g.setColour(juce::Colour(0xff22262b));
-    for (auto pt : {juce::Point<float>(24, 24), juce::Point<float>(getWidth() - 24.0f, 24),
-                    juce::Point<float>(24, getHeight() - 24.0f),
-                    juce::Point<float>(getWidth() - 24.0f, getHeight() - 24.0f)}) {
-        g.fillEllipse(pt.x - 13, pt.y - 13, 26, 26);
-        g.setColour(juce::Colour(0xff3a3f46));
-        g.drawEllipse(pt.x - 13, pt.y - 13, 26, 26, 1.5f);
-        g.setColour(juce::Colour(0xff4a5058));
-        g.drawLine(pt.x - 6, pt.y, pt.x + 6, pt.y, 2.0f);
-        g.setColour(juce::Colour(0xff22262b));
+    if (refBackground.isValid()) {
+        // Cover-scale the reference to fill the editor (no black bars, no distortion).
+        const float sw = (float)getWidth() / (float)kRefW;
+        const float sh = (float)getHeight() / (float)kRefH;
+        const float sc = juce::jmax(sw, sh);
+        const float dw = kRefW * sc, dh = kRefH * sc;
+        const float ox = ((float)getWidth() - dw) * 0.5f;
+        const float oy = ((float)getHeight() - dh) * 0.5f;
+        g.drawImage(refBackground,
+                    juce::Rectangle<float>(ox, oy, dw, dh));
+    } else {
+        g.setColour(juce::Colour(0xff0c0e11));
+        g.fillAll();
     }
-
-    // titles (scaled, reference-aligned geometry)
-    g.setColour(juce::Colours::white);
-    g.setFont(juce::Font(juce::FontOptions(58.0f * scale, juce::Font::bold)));
-    g.drawText("BLACKHOLE", 70, 45, 420, 70, juce::Justification::centredLeft);
-
-    g.setFont(juce::Font(juce::FontOptions(30.0f * scale)));
-    g.drawText("D.A Production", getWidth() - 1040.0f, 55, 300, 40,
-               juce::Justification::centredRight);
 }
 
 void BlackholeAudioProcessorEditor::resized()
 {
-    // Single scale factor driving all fonts/bands/radii.
     scale = juce::jlimit(0.7f, 1.6f, static_cast<float>(getWidth()) / 1408.0f);
 
-    auto r = getLocalBounds().reduced(20);
-    const int h = r.getHeight();
+    // Cover-scale transform: reference (1408x768) -> editor bounds.
+    const float sw = (float)getWidth() / (float)kRefW;
+    const float sh = (float)getHeight() / (float)kRefH;
+    const float sc = juce::jmax(sw, sh);
+    const float ox = ((float)getWidth() - kRefW * sc) * 0.5f;
+    const float oy = ((float)getHeight() - kRefH * sc) * 0.5f;
+    auto map = [&](int rx, int ry) -> juce::Point<int> {
+        return { (int)(ox + rx * sc), (int)(oy + ry * sc) };
+    };
+    auto mapW = [&](int rw) -> int { return (int)(rw * sc); };
 
-    // Proportional vertical bands with a hard minimum on the knob row.
-    const int topH = juce::jmax(80, static_cast<int>(h * 0.12f));
-    auto top = r.removeFromTop(topH);
-    powerBtn.setBounds(top.removeFromRight(static_cast<int>(70.0f * scale)).reduced(4));
-    liveBtn.setBounds(top.removeFromRight(static_cast<int>(70.0f * scale)).reduced(4));
-
-    const int displayH = juce::jmax(160, static_cast<int>(h * 0.42f));
-    auto displayR = r.removeFromTop(displayH).reduced(10);
-    // No hard 400 px cap: derive the display size from the actual available box.
-    const int disp = juce::jmin(displayR.getWidth(), displayR.getHeight());
-    visualizer.setBounds(displayR.withSizeKeepingCentre(disp, disp));
-
-    const int presetH = juce::jmax(36, static_cast<int>(h * 0.06f));
-    auto presetBounds = r.removeFromTop(presetH);
-    juce::Rectangle<int> presetBox = presetBounds.withWidth(juce::jmin(330, r.getWidth()));
-    presetBar.setBounds(presetBox.withCentre(presetBox.getCentre()));
-
-    r.removeFromTop(10);
-    auto knobRow = r;
-    // Hard minimum so the seven knobs always exist even at the declared minimum size.
-    const int minKnobH = 150;
-    if (knobRow.getHeight() < minKnobH) {
-        // Steal height from the display if necessary.
-        const int need = minKnobH - knobRow.getHeight();
-        if (displayR.getHeight() > 160 + need) {
-            knobRow.setHeight(knobRow.getHeight() + need);
-        } else {
-            knobRow.setHeight(minKnobH);
-        }
+    // Display visualizer (bezel area).
+    {
+        auto p = map(kDispCx - kDispR, kDispCy - kDispR);
+        visualizer.setBounds(p.x, p.y, mapW(kDispR * 2), mapW(kDispR * 2));
     }
-    const int n = 7;
-    const int w = knobRow.getWidth() / n;
+
+    // Preset bar.
+    presetBar.setBounds(map(kPresetX, kPresetY).x, map(kPresetY, kPresetY).y,
+                        mapW(kPresetW), mapW(kPresetH));
+
+    // Power + LIVE buttons (top-right area, near the reference power button).
+    {
+        auto pp = map(kPowerCx - 26, kPowerCy - 22);
+        powerBtn.setBounds(pp.x, pp.y, mapW(52), mapW(44));
+    }
+    {
+        auto lp = map(1240, 477 - 22);
+        liveBtn.setBounds(lp.x, lp.y, mapW(52), mapW(44));
+    }
+
+    // Knob columns. Each column covers value band -> LED band.
+    const int colW = mapW(140);
+    const int colH = mapW(kKnobLEDBand - kKnobColTop + 25);
+    const int colTop = map(0, kKnobColTop).y;
     BlackholeKnob* knobs[7] = {knobGravity.get(), knobPitch.get(), knobFreeze.get(),
                                knobAbsorb.get(), knobWidth.get(), knobMix.get(),
                                knobOutput.get()};
-    for (int i = 0; i < n; ++i)
-        knobs[i]->setBounds(knobRow.getX() + i * w, knobRow.getY(), w, knobRow.getHeight());
-
-    for (auto* k : knobs)
-        k->resized();
+    for (int i = 0; i < 7; ++i) {
+        auto p = map(kKnobCx[i] - 70, kKnobColTop);
+        knobs[i]->setBounds(p.x, p.y, colW, colH);
+        knobs[i]->resized();
+    }
     presetBar.resized();
 }

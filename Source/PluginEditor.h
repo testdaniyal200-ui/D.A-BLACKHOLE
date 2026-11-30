@@ -3,7 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 
-// ---- Rotary knob with value label, LED, drag/wheel/double-click ----
+// ---- Rotary knob: draws dynamic pointer/arc/value/LED on top of the
+//      reference background (the knob body is part of the reference image). ----
 class BlackholeKnob : public juce::Component {
 public:
     BlackholeKnob(juce::AudioProcessorValueTreeState& st, const juce::String& paramId,
@@ -23,7 +24,6 @@ private:
 
     juce::AudioProcessorValueTreeState& apvts;
     juce::Slider slider; // hidden, for attachment + automation gestures
-    // The attachment must be destroyed before the Slider it listens to.
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
     juce::String paramId, label, unitStr;
     double minV, maxV;
@@ -31,12 +31,12 @@ private:
     juce::String valueText;
     bool isDefault = true;
     bool gestureActive = false;
-    float scale = 1.0f; // UI scale factor derived from editor width
+    float scale = 1.0f; // UI scale factor (editor width / 1408)
     void mouseUp(const juce::MouseEvent& e) override;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BlackholeKnob)
 };
 
-// ---- Preset bar: click name -> categorized menu, arrows prev/next ----
+// ---- Preset bar: draws the dynamic preset name on top of the reference bar. ----
 class PresetBar : public juce::Component {
 public:
     explicit PresetBar(BlackholeAudioProcessor& p);
@@ -53,7 +53,8 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetBar)
 };
 
-// ---- Audio-reactive black hole visualizer (LIVE/STILL) ----
+// ---- Audio-reactive black hole visualizer: draws the animated ring glow
+//      on top of the static ring in the reference background. ----
 class Visualizer : public juce::Component, private juce::Timer {
 public:
     explicit Visualizer(BlackholeAudioProcessor& p);
@@ -79,6 +80,7 @@ public:
 private:
     BlackholeAudioProcessor& proc;
 
+    juce::Image refBackground; // reference design rendered as the static base
     Visualizer visualizer;
     PresetBar presetBar;
     std::unique_ptr<BlackholeKnob> knobGravity, knobPitch, knobFreeze,
