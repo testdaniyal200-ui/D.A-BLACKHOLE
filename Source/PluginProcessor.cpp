@@ -142,13 +142,13 @@ int BlackholeAudioProcessor::loadFactoryPreset(int index)
     if (index < 0 || index >= BH::kNumPresets) return currentPreset;
     const auto& pr = BH::factoryPresets()[static_cast<size_t>(index)];
 
-    apvts.getParameter("gravity")->setValueNotifyingHost(pr.p.gravity * 10.0f);
+    apvts.getParameter("gravity")->setValueNotifyingHost(pr.p.gravity);
     apvts.getParameter("pitchDive")->setValueNotifyingHost(
-        pr.p.pitchDive / 12.0f * 50.0f + 50.0f);
-    apvts.getParameter("freeze")->setValueNotifyingHost(pr.p.freeze * 100.0f);
-    apvts.getParameter("absorb")->setValueNotifyingHost(pr.p.absorb * 10.0f);
+        pr.p.pitchDive / 24.0f + 0.5f);
+    apvts.getParameter("freeze")->setValueNotifyingHost(pr.p.freeze);
+    apvts.getParameter("absorb")->setValueNotifyingHost(pr.p.absorb);
     apvts.getParameter("width")->setValueNotifyingHost(pr.p.width / 2.0f);
-    apvts.getParameter("mix")->setValueNotifyingHost(pr.p.mix * 100.0f);
+    apvts.getParameter("mix")->setValueNotifyingHost(pr.p.mix);
     apvts.getParameter("output")->setValueNotifyingHost((pr.p.outputDb + 24.0f) / 36.0f);
 
     currentPreset = index;
