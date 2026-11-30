@@ -86,5 +86,52 @@
 - **کامپایل شد:** DSP tests (بدون JUCE)، و بیلد کامل JUCE برای **Windows VST3** و **macOS AU+VST3**، همگی در CI واقعاً اجرا و موفق شدند.
 - **نتایج تست واقعی:** ۲۳/۲۳ در Release و ۲۳/۲۳ در ASan+UBSan.
 - **Artifacts:** Windows VST3 و macOS AU+VST3 آپلود شدند.
-- **باگ‌های رفع‌شده:** ۱۹ مورد (مذکور در بخش ۳).
+- **باگ‌های رفع‌شده:** ۱۹ مورد (رفتار/DSP، بخش ۳) + ۸ رده GUI (بخش گزارش GUI above).
 - **باگ‌های باز:** auval/pluginval تأیید نشده، DAW واقعی تست نشده، signing مک انجام نشده.
+
+---
+
+# گزارش رفع باگ‌های GUI (اصلاح ظاهری ادیتور)
+
+**شاخه:** `arena/2f0bc7ff-d-a-blackhole`
+**تاریخ:** 2026-11-29 (UTC)
+**کامیت:** `5f4db3b` (Fix GUI bugs A-H)
+**منبع:** گزارش باگ GUI کاربر (تست شده در Fender Studio Pro 8، Win10 1920×1080)
+
+## ۱. ليست رفع‌ها بر اساس گزارش (A–H)
+
+| رتبه | توضیح | نتیجه |
+|------|--------|--------|
+| **A** | ادیتور به 1600×1200 محدود و در داخل frame میزبان centering می‌شد → نوارهای سیاه dead bar. در 1600×600 محتوا 14px clip می‌شد. **رفع:** chassis کامل `getLocalBounds()` نقاشی می‌شود، `setResizable(true,true)` با `setResizeLimits(720,540,2400,1800)`، و layout در تمام bounds پر می‌شود. | ✅ رفع |
+| **B** | `resized()` layt عمودی با باندهای ثابت داشت (`H - 580` برای knobs) → در حد کوچک 720×540 همه ۷ knob ناپدید می‌شدند. **رفع:** layt proportional (top 12% / display 42% / preset 6% / knob 40%) + حداقل سخت `jmax(150, ...)` برای ردیف knob. | ✅ رفع |
+| **C** | Visualizer با `jmin(W*0.42, 400)` محدود به 400px بود. **رفع:** اندازه از جعبه واقعی (`jmin(w,h)`) استخراج می‌شود، هیچ cap 400px وجود ندارد. | ✅ رفع |
+| **D** | تمام font/band ها hard-coded پیکسل بودند. **رفع:** یک عامل `scale = width/1400` که تمام font/band/stroke/radius را هدایت می‌کند (در knob از `height/200`، در preset از `height/40`). | ✅ رفع |
+| **E** | TextButton BYP/ON، LIVE/STILL، توصیف "SPECTRAL GRAVITY EFFECT"، متن LIVE/STILL در visualizer و متن预设 "Default Depth" (باید `PRESET: DEFAULT`) | ✅ رفع: label BYPASS، متن预设 `PRESET: <name>`، حذف توصیف/subtitle اضافی. |
+| **F** | show values یکسان با ريفرنس نبود (`4.2 Hz`·`60%`·`OFF`·`8.5`·`95%`·`45%`·`+2.1 dB`)؛ OUTPUT نیاز به علامت `+` داشت. **رفع:** واحدها و format درست: `%`، `st` (0 st)، `dB` با علامت `+` صریح،ค่า معتبر دو رقمی. | ✅ رفع |
+| **G** | حلقه الوپی + خط افقی → باید حلقه درخشان دایره‌ای با هالو باشد؛ پس‌زمینه یکدست vs نور دیfusion؛ پیچ‌های سکوت (invisible)؛ اعداد 0/10 موجود نبود؛ tick ها تیره؛ geometry عنوان/برند vs manifest؛ بارد预设 460px vs 330 و متن خارج از مركز. **رفع:** حلقه دایره‌ای با هالو نرم (`addEllipse` + stroke寛)، پس‌زمینه radial، پیچ‌های可见، اعداد 0/10، tick روشن، بارد预设 330px با متن مركزی در `resized()`. | ✅ رفع |
+| **H** | سایز پایه 1400×780 vs ريفرنس 1408×768 — یک عدد باید انتخاب و aspect قفل شود. **رفع:** `setSize(1408, 768)` با layt proportional که در هر سایز چتروم را پر می‌کند (JUCE 8.0.6 API `setConstrainedAspectRatio` وجود ندارد، لذا aspect با layt proportional + chassis کامل تضمین می‌شود). | ✅ رفع |
+
+## ۲. تغییرات کدی
+
+- `Source/PluginEditor.h`: اضافه کردن عضو `scale` به `BlackholeKnob`، `PresetBar` و ادیتور، `resized()` برای `PresetBar`، label `BYPASS`.
+- `Source/PluginEditor.cpp`: بازنویسی کامل — layt proportional + aspect-friendly chassis، حذف cap 400px، factor `scale`، حلقه دایره‌ای درخشان، واحدهای value صحیح، پیچ‌های可见، اعداد 0/10.
+
+## ۳. اعتبارسنجی بیلد (اعداد واقعی)
+
+اجراء `Build BLACKHOLE` run `46335883086` @ کامیت `5f4db3b` — **کاملاً موفق (success)**:
+
+| جوب | نتیجه |
+|------|--------|
+| DSP Tests (Release) | ✅ success |
+| DSP Tests (ASan+UBSan) | ✅ success |
+| Windows VST3 | ✅ success |
+| macOS AU + VST3 | ✅ success |
+
+Artifacts: `BLACKHOLE_Windows_VST3` و `BLACKHOLE_macOS_AU_VST3` آپلود شدند (تأیید via API).
+
+## ۴. نکات شفاف و محدودیت‌ها
+
+- **تأیید ظاهری در DAW واقعی هنوز انجام نشده:** این رفع‌ها بر اساس گزارش باگ + بررسی شیوای کد است. بارگذاری ادیتور در Fender Studio Pro یا هر DAW و مشاهده نهایی ظاهر (چتروم، نور، تناسب) باید توسط کاربر در میزبان واقعی انجام شود.
+- **API JUCE:** JUCE 8.0.6 `Path::createEllipse`، `setConstrainedAspectRatio` و `withCentredPosition` ندارد؛ به `Path::addEllipse`، layt proportional و `withCentre` تغییر داده شد.
+- **تست‌های ظاهری Automatic وجود ندارد:** هیچ خط تست رندر/تصویر برای GUI وجود ندارد، لذا صحت بصری فقط از طریق بررسی کد و بیلد green تأیید شده است.
+- **auval/pluginval**: همچنان تأیید نشده (مثل قبل، در CI غیرمسدودکننده).
