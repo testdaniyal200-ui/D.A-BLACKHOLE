@@ -31,6 +31,7 @@ private:
     juce::String valueText;
     bool isDefault = true;
     bool gestureActive = false;
+    float scale = 1.0f; // UI scale factor derived from editor width
     void mouseUp(const juce::MouseEvent& e) override;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BlackholeKnob)
 };
@@ -40,6 +41,7 @@ class PresetBar : public juce::Component {
 public:
     explicit PresetBar(BlackholeAudioProcessor& p);
     void paint(juce::Graphics& g) override;
+    void resized() override;
     void mouseUp(const juce::MouseEvent& e) override;
     void refresh();
 private:
@@ -47,6 +49,7 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
     BlackholeAudioProcessor& proc;
     juce::Rectangle<int> nameArea, prevArea, nextArea;
+    float scale = 1.0f;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PresetBar)
 };
 
@@ -81,10 +84,11 @@ private:
     std::unique_ptr<BlackholeKnob> knobGravity, knobPitch, knobFreeze,
         knobAbsorb, knobWidth, knobMix, knobOutput;
 
-    juce::TextButton powerBtn {"BYP"};
+    juce::TextButton powerBtn {"BYPASS"};
     juce::TextButton liveBtn {"LIVE"};
 
     std::unique_ptr<juce::ButtonParameterAttachment> bypassAttachment;
+    float scale = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BlackholeAudioProcessorEditor)
 };
