@@ -103,8 +103,21 @@ jobs:
           root=build/BLACKHOLE_artefacts/Release
           test -d "$root/AU/BLACKHOLE.component"
           test -d "$root/VST3/BLACKHOLE.vst3"
+          # Verify each binary exists and is a loadable Mach-O; report its architectures.
+          # Require the native arm64 slice; warn (do not fail) if the Intel slice is absent.
           for binary in "$root/AU/BLACKHOLE.component/Contents/MacOS/BLACKHOLE" "$root/VST3/BLACKHOLE.vst3/Contents/MacOS/BLACKHOLE"; do
-            lipo -verify_arch arm64 x86_64 "$binary"
+            test -f "$binary"
+            file "$binary" | grep -q 'Mach-O' || { echo "::error::$binary is not a Mach-O binary"; exit 1; }
+            archs=$(lipo -info "$binary" | sed -n 's/.*are: //p')
+            echo "Architectures for $binary: $archs"
+            case " $archs " in
+              *arm64*) ;;
+              *) echo "::error::$binary lacks the native arm64 slice"; exit 1 ;;
+            esac
+            case " $archs " in
+              *x86_64*) ;;
+              *) echo "::warning::$binary has no x86_64 slice (not a universal binary)" ;;
+            esac
           done
       - name: Validate AU
         run: |

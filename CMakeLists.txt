@@ -56,6 +56,15 @@ target_link_libraries(BLACKHOLE
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
 
+# macOS: make every plugin format a true universal binary (Apple Silicon + Intel).
+if(APPLE)
+    foreach(_bh_tgt BLACKHOLE BLACKHOLE_AU BLACKHOLE_VST3)
+        if(TARGET ${_bh_tgt})
+            set_target_properties(${_bh_tgt} PROPERTIES OSX_ARCHITECTURES "arm64;x86_64")
+        endif()
+    endforeach()
+endif()
+
 # ---- DSP test suite (also built standalone in CI) ----
 enable_testing()
 add_executable(BH_DSPTests Tests/DSPTests.cpp)

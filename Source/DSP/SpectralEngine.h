@@ -313,7 +313,7 @@ private:
 
     // ---- spectral freeze (windowed FFT overlap-add sustain) ----
     void spectralFreezeBlock(float* outL, float* outR, int n, float mixWet) {
-        const float frz = smFreeze * mixWet;
+        const float frz = smFreeze * mixWet * (1.0f - bypassSm);
         if (frz < 0.003f && !tailActive) {
             // nothing frozen and no tail: nothing to add
             hopCount = 0;

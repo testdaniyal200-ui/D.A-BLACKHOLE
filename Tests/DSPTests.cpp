@@ -328,6 +328,20 @@ int main() {
         CHECK(err < 512.0f * 0.05f, "pitch 0 semitones is near pass-through");
     }
 
+    // Freeze must not add energy while bypass is engaged.
+    {
+        auto e = makeEngine();
+        Params p; p.freeze = 1.0f; p.mix = 1.0f; p.bypass = true;
+        e->setParams(p);
+        std::vector<float> in(512, 0.25f), l(512), r(512);
+        for (int k = 0; k < 600; ++k)
+            e->process(l.data(), r.data(), in.data(), in.data(), 512);
+        bool ok = true;
+        for (int i = 0; i < 512; ++i)
+            ok = ok && std::abs(l[i] - in[i]) < 1e-6f && std::abs(r[i] - in[i]) < 1e-6f;
+        CHECK(ok, "freeze is silent while bypass is on");
+    }
+
     std::printf("\nDSP checks: %d passed, %d failed (total %d)\n",
                 passed, failed, passed + failed);
     return failed == 0 ? 0 : 1;
