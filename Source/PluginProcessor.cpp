@@ -29,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout BlackholeAudioProcessor::cre
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{"pitchDive", 1}, "Pitch Dive",
-        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f), 60.0f,
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.001f), 60.0f,
         juce::AudioParameterFloatAttributes().withLabel("%")));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(

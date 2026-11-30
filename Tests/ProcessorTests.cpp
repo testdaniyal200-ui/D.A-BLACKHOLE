@@ -19,19 +19,7 @@ int main()
     bool presetsOK = true;
     for (int i = 0; i < BH::kNumPresets; ++i) {
         proc.loadFactoryPreset(i);
-        const bool ok = proc.matchesFactory(i) && proc.getCurrentProgram() == i;
-        if (! ok) {
-            std::printf("DIAG roundtrip idx=%d curProgram=%d g=%.6f p=%.6f f=%.6f a=%.6f w=%.6f m=%.6f o=%.6f\n",
-                        i, proc.getCurrentProgram(),
-                        proc.apvts.getParameter("gravity")->getValue(),
-                        proc.apvts.getParameter("pitchDive")->getValue(),
-                        proc.apvts.getParameter("freeze")->getValue(),
-                        proc.apvts.getParameter("absorb")->getValue(),
-                        proc.apvts.getParameter("width")->getValue(),
-                        proc.apvts.getParameter("mix")->getValue(),
-                        proc.apvts.getParameter("output")->getValue());
-        }
-        presetsOK = presetsOK && ok;
+        presetsOK = presetsOK && proc.matchesFactory(i) && proc.getCurrentProgram() == i;
     }
     CHECK(presetsOK, "all 50 factory presets round trip through parameter ranges");
 
@@ -42,34 +30,10 @@ int main()
     proc.loadFactoryPreset(0);
     proc.setAnimationLive(true);
     proc.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    const bool recallOK = proc.getCurrentProgram() == 7 && proc.matchesFactory(7);
-    if (! recallOK) {
-        std::printf("DIAG recall curProgram=%d mf=%d g=%.6f p=%.6f f=%.6f a=%.6f w=%.6f m=%.6f o=%.6f\n",
-                    proc.getCurrentProgram(), proc.matchesFactory(7),
-                    proc.apvts.getParameter("gravity")->getValue(),
-                    proc.apvts.getParameter("pitchDive")->getValue(),
-                    proc.apvts.getParameter("freeze")->getValue(),
-                    proc.apvts.getParameter("absorb")->getValue(),
-                    proc.apvts.getParameter("width")->getValue(),
-                    proc.apvts.getParameter("mix")->getValue(),
-                    proc.apvts.getParameter("output")->getValue());
-    }
-    CHECK(recallOK, "project preset recall");
+    CHECK(proc.getCurrentProgram() == 7 && proc.matchesFactory(7), "project preset recall");
     CHECK(!proc.isAnimationLive(), "animation state recall");
     proc.setStateInformation("not XML", 7);
-    const bool invalidOK = proc.getCurrentProgram() == 7 && proc.matchesFactory(7);
-    if (! invalidOK) {
-        std::printf("DIAG invalid curProgram=%d mf=%d g=%.6f p=%.6f f=%.6f a=%.6f w=%.6f m=%.6f o=%.6f\n",
-                    proc.getCurrentProgram(), proc.matchesFactory(7),
-                    proc.apvts.getParameter("gravity")->getValue(),
-                    proc.apvts.getParameter("pitchDive")->getValue(),
-                    proc.apvts.getParameter("freeze")->getValue(),
-                    proc.apvts.getParameter("absorb")->getValue(),
-                    proc.apvts.getParameter("width")->getValue(),
-                    proc.apvts.getParameter("mix")->getValue(),
-                    proc.apvts.getParameter("output")->getValue());
-    }
-    CHECK(invalidOK, "invalid state ignored");
+    CHECK(proc.getCurrentProgram() == 7 && proc.matchesFactory(7), "invalid state ignored");
 
     juce::MidiBuffer midi;
     for (int channels : {1, 2}) {
