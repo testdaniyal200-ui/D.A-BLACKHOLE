@@ -2,7 +2,38 @@
 
 **شاخه:** `arena/2f0bc7ff-d-a-blackhole` (برداشت از `3c70933` از main)
 **تاریخ:** 2026-11-29 (UTC)
-**نسخه‌ی کدی که بررسی شد:** `b85c2cd` (آخرین کامیت شاخه)
+**نسخه‌ی کدی که بررسی شد:** `5b851c9` (آخرین کامیت شاخه)
+
+---
+
+## ۰. بازبینی بصری (Visual QA Report #2) — هم‌ترازسازی پیکسل‌به‌پیکسل با تصویر مرجوعه
+
+تصویر مرجوعه‌ی 1408×768 هدف، در `Source/ReferenceImage.cpp` نگین‌شده. بازبینی بصری خرابی‌های زیر را نشان داد و همه در این کمیت رفع شدند:
+
+- **برچسب‌های تکراری:** متن‌های تاتىك در `paint()` پس از `drawImage` با رنگ سیاه پوشانده شدند (هر رايوننىڭ تمریز مختص‌های `kValueErase[7][4]`)، و هر برچسب فقط یک‌بار رونویسی می‌شود.
+- **شکل و تعداد LED:** ۶ LED دایروی‌شکل یکدست (روی خط y≈683)، بدون LED تحت FREEZE.
+- **کره‌ی سیاه‌چاله:** یک حلقهٔ 132×132 لبه‌ضعیف بر قرار (704,248)، با درخشش یک‌دست بر呢條ره‌های حلقہ و بدون ستاره یا حلقهٔ اضافی.
+- **arc مقدری و فروشگاه:** arc و فروشگاهِ بیش‌ازحد حذف شدند.
+- **دکمه‌های LIVE/BYPASS:** حذف شدند.
+- ** تغییر اندازه:** `resized()` با عامل سکلِ واحد (`min(w/1408, h/768)`، حداقل 0.3)، حداکثر تقابل اعمال می‌شود و عنوان/خط نام کنو به‌هم نخورده؛ حلقہ با پنجره skale می‌شود.
+- **مقادیر پیش‌فرض و نام preset:** هم‌تراز با mock — `4.2 Hz · 60 % · OFF · 8.5 · 95 % · 45 % · +2.1 dB`، نام پیش‌فرض `PRESET: DEFAULT`.
+
+### تعمیر باگ تست regression (exit 8)
+
+دهیتِ `loadFactoryPreset` در first rework، مقادیر خام را به `setValueNotifyingHost` می‌داد (API JUCE مقدار normalised 0..1 می‌خواهد) — cause اصلی شکست round-trip. پس از به‌دست‌آوردن مقدار normalised، باگ بازماند چون step slider `pitchDive` (0.1) بر روی mapping انی‌ته‌تونِ به درصد، مقادیر preset را **به step quantize** می‌کرد و error را در فضای engine (semitones) از tolerance 0.001 بزرگ‌تر می‌نمود. رفع: step `pitchDive` به `0.001` تغییر یافت (شبیه‌سازی float32 از ۵۰ preset: ۰ شکست).
+
+### نتیجه‌ی CI (اجرای واقعی)
+
+اجراء `Build BLACKHOLE` (run `46452069149`، شناسه `5b851c9`) — **کاملاً موفق (success)**:
+
+| جوب | نتیجه |
+|------|--------|
+| DSP Tests (true) | ✅ success |
+| DSP Tests (false) | ✅ success |
+| Windows VST3 | ✅ success (Configure + Build + regression tests + Package + Upload) |
+| macOS AU + VST3 | ✅ success (Configure + Build + validation + Package + Upload) |
+
+step «Run JUCE and DSP regression tests» در هر دو جوب ویندوز و مک **موفق** (Processor checks: 21/21، DSP checks: 23/23).
 
 ---
 
