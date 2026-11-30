@@ -37,19 +37,10 @@ juce_add_plugin(BLACKHOLE
 
 target_sources(BLACKHOLE PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/ReferenceImage.cpp)
 
 target_include_directories(BLACKHOLE PRIVATE Source)
-
-# Embed the reference design image as the static base background.
-# Dynamic elements (rotating pointers, value text, LED states, preset name,
-# animated ring glow) are drawn on top of this base in the editor paint.
-juce_add_binary_data(BLACKHOLE_BINDATA
-    NAMESPACE BinaryData
-    HEADER_NAME BinaryData.h
-    SOURCES
-        ${CMAKE_CURRENT_SOURCE_DIR}/Assets/Reference/Reference.jpg)
-target_link_libraries(BLACKHOLE PRIVATE BLACKHOLE_BINDATA)
 
 target_compile_definitions(BLACKHOLE PUBLIC
     JUCE_WEB_BROWSER=0

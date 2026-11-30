@@ -3,8 +3,7 @@
 // then overlays the dynamic elements (rotating knob pointers, value readouts,
 // LED states, preset name, animated ring glow) on top.
 #include "PluginEditor.h"
-
-#include "BinaryData.h"
+#include "ReferenceImage.h"
 
 namespace {
 // Reference design geometry (1408 x 768), from Assets/Layout/layout_manifest.json.
@@ -364,9 +363,8 @@ BlackholeAudioProcessorEditor::BlackholeAudioProcessorEditor(BlackholeAudioProce
       visualizer(p), presetBar(p)
 {
     // Load the embedded reference design as the static base background.
-    if (BinaryData::Reference__jpg != nullptr && BinaryData::Reference__jpgSize > 0)
-        refBackground = juce::ImageFileFormat::loadFrom(
-            BinaryData::Reference__jpg, (size_t)BinaryData::Reference__jpgSize);
+    refBackground = juce::ImageFileFormat::loadFrom(
+        BH::referenceJpgData, (size_t)BH::referenceJpgDataSize);
 
     addAndMakeVisible(visualizer);
     addAndMakeVisible(presetBar);
