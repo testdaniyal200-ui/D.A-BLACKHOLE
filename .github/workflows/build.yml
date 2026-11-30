@@ -96,7 +96,8 @@ jobs:
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DBH_BUILD_PROCESSOR_TESTS=ON \
             "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" 2>&1 | tee configure.log
       - name: Build AU and VST3
-        run: cmake --build build --config Release --target BLACKHOLE_AU BLACKHOLE_VST3 BH_ProcessorTests BH_DSPTests --parallel 2 2>&1 | tee compile.log
+        # Xcode's scheme can otherwise build only the active architecture on an arm64 runner.
+        run: cmake --build build --config Release --target BLACKHOLE_AU BLACKHOLE_VST3 BH_ProcessorTests BH_DSPTests --parallel 2 -- -destination 'generic/platform=macOS' 2>&1 | tee compile.log
       - name: Validate bundles and architectures
         run: |
           root=build/BLACKHOLE_artefacts/Release
