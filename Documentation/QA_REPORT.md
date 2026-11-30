@@ -134,4 +134,27 @@ Artifacts: `BLACKHOLE_Windows_VST3` و `BLACKHOLE_macOS_AU_VST3` آپلود شد
 - **تأیید ظاهری در DAW واقعی هنوز انجام نشده:** این رفع‌ها بر اساس گزارش باگ + بررسی شیوای کد است. بارگذاری ادیتور در Fender Studio Pro یا هر DAW و مشاهده نهایی ظاهر (چتروم، نور، تناسب) باید توسط کاربر در میزبان واقعی انجام شود.
 - **API JUCE:** JUCE 8.0.6 `Path::createEllipse`، `setConstrainedAspectRatio` و `withCentredPosition` ندارد؛ به `Path::addEllipse`، layt proportional و `withCentre` تغییر داده شد.
 - **تست‌های ظاهری Automatic وجود ندارد:** هیچ خط تست رندر/تصویر برای GUI وجود ندارد، لذا صحت بصری فقط از طریق بررسی کد و بیلد green تأیید شده است.
+
+## ۵. بازسازی ظاهری بر اساس ريفرنس (انجین رندر assets)
+
+لایه‌های پیکسل‌دار در `Assets/` (`Backgrounds/chassis_clean.png`، `Display/display_bezel.png`، `Visualizer/blackhole_ring.png`، `Knobs/knob_master.png`، `Knobs/knob_pointer_layer.png`، `Buttons/*`) همگی لایه‌های کامل canvas (1376×768 / 1408×768، RGB، بدون alpha) هستند و با ترکیب **black-key** (پیکسل با هر کانال < 8 → شفاف) روی `Assets/Reference/Reference.jpg` تأیید شدند.
+
+**تصمیم نهایی:** `Reference.jpg` (1408×768) به‌صورت پایه‌ی مبهم (static base) ادیتور رندر می‌شود و فقط عناصر پویا (pointer rotating، value، LED، نام预设، glow حلقه/ستاره‌باره) روی آن نقاشی می‌شوند. این با manifest و شرح کاربر مطابقت دارد.
+
+**میکانيزمembedding:** تصویر به‌صورت آرایه‌ی بایت خام (`Source/ReferenceImage.cpp`، namespace `BH`: `referenceJpgData[]`، `referenceJpgDataSize`) درونی‌سازی شد — نه `juce_add_binary_data`/juceaide.
+
+**باگ CI و رفع (روش‌مند):** بیلد اول این بازسازی (`b4230e0`) در مرحله‌ی Build روی Windows/macOS شکست خورد، اما تست‌های DSP (که فقط انجین را بیلد می‌کنند) سبز بودند. بافتاری که لاج روی host Azure مسدود است، لاگ را可直接 fetch کرد. با test یک نمونه‌ی ملکیت linkage، ریشه‌ی خطا پیدا شد: آرایه‌ها با `static` (internal linkage) تعریف شده‌بودند در حالی که header با `extern` (external) اعلان کرده‌بود → **خطای linker** `undefined reference to BH::referenceJpgData` (LNK2019 در MSVC، undefined symbol در AppleClang). رفع: حذف `static` و include header در `ReferenceImage.cpp` تا definitions external linkage دریافت کنند (تأیید با test لینک مستقل g++).
+
+**اعتبارسنجی نهایی (اعداد واقعی):** اجرا `Build BLACKHOLE` run `46424501503` @ کامیت `132570c` — **کاملاً موفق (success)**:
+
+| جوب | نتیجه |
+|------|--------|
+| DSP Tests (false) | ✅ success |
+| DSP Tests (true) | ✅ success |
+| Windows VST3 | ✅ success |
+| macOS AU + VST3 | ✅ success |
+
+Artifacts: `BLACKHOLE_Windows_VST3` و `BLACKHOLE_macOS_AU_VST3` آپلود شدند (تأیید via API). ادیتور حالا رفرنس را پایه‌ی مبهم render می‌کند و عناصر پویا روی آن، منطبق با `Assets/Layout/layout_manifest.json`.
+
+**نکته شفاف:** تأیید ظاهری نهایی در DAW واقعی (بازکردن پلاگین و مقایسه بصری با Reference.jpg) باید توسط کاربر در میزبان واقعی انجام شود؛ اعتبارسنجی CI تضمین می‌کند که بیلد می‌سازد و رندر پایه‌ی رفرنس را دارد.
 - **auval/pluginval**: همچنان تأیید نشده (مثل قبل، در CI غیرمسدودکننده).
